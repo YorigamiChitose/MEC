@@ -3,7 +3,8 @@
 ## 目标
 
 （图文版解读见 [`REPORT.md`](REPORT.md)：**定性分析**，一张图一节、逐元素说明 + 名词解释 + 定性结论。
-本 README 保留定量结果作为原始记录；报告只讲趋势与量级，不把指数当定标值。）
+本 README 保留定量结果作为原始记录；报告只讲趋势与量级，不把指数当定标值。
+汇报用的 4 张干净图 + 一句话说明见 [`PRESENTATION.md`](PRESENTATION.md)。）
 
 用已有的两次磁场测量 + 三次 MEC 实测，量化两件事：
 
@@ -160,9 +161,11 @@ just run 26-12-02_analysis     # 先 ref（重新生成上游结果），再跑�
 
 ```bash
 just sync
-just run 26-12-02_analysis        # ref（5 个上游产物）+ 分析 + 3 张图
+just run 26-12-02_analysis        # ref（5 个上游产物）+ 定量分析（6 图 + 4 表）+ 汇报图（4 张）
 just clean 26-12-02_analysis      # 清 ref/ 与 output/
 ```
+
+汇报图由 `code-draft/presentation.py` 生成到 `code-draft/output/present/`，说明见 `docs/PRESENTATION.md`。
 
 ## 变更记录
 
@@ -173,6 +176,8 @@ just clean 26-12-02_analysis      # 清 ref/ 与 output/
 - 26-12-02：图拆成 5 张单图（小磁铁/平板各 2 张 + 标定 1 张），新增图文报告 `docs/REPORT.md`。
 - 26-12-02：修正场图原点（z 是木板高度，磁铁占 0–1 cm → d = z − 1，整幅下移 1 cm），
   去掉 clamp 外推；电极/皮肤处场强改为插值值（335 / 279 mT）；全部指标重算。
+- 26-12-02：新增汇报图（`presentation.py` → `output/present/` 4 张干净图）与 `docs/PRESENTATION.md`；
+  `just run` 同时产出定量分析与汇报图。
 - 26-12-02：新增"血管位置"分析（深度 0.8–2.4 cm × 横向 0/1 cm）：交叉深度 1.17 cm、
   与 p* 自洽的深度 0.94 cm，并给出 `vessel_position.csv` 与 `fig6_vessel.png`。
 - 26-12-02：按用户更正修正几何——磁铁在手臂**外面**（不是半圆包裹磁铁）、小磁铁接触电极位于

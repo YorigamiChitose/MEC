@@ -21,9 +21,10 @@ ref:
     echo "== field 26-12-01 (plates) -> ref/mag_plates"
     just run 26-12-01 --compare --out "$a/ref/mag_plates"
 
-# 运行分析（依赖 ref）
+# 运行分析（依赖 ref）：定量分析 + 汇报用图
 run: ref
     cd {{justfile_directory()}}/code-draft && uv run --project {{justfile_directory()}}/.. python main.py
+    cd {{justfile_directory()}}/code-draft && uv run --project {{justfile_directory()}}/.. python presentation.py
 
 # 清掉 ref/ 与分析产物
 clean:

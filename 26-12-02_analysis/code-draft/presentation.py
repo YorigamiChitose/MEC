@@ -1,0 +1,160 @@
+"""汇报用图：4 张尽量干净的图（无文字标注，只保留坐标轴、等值线、区域框）。
+
+写入 code-draft/output/present/，配 docs/PRESENTATION.md 使用。
+输入全部来自 ../ref/（由 justfile 的 ref 配方生成）。
+"""
+
+from __future__ import annotations
+
+import csv
+from pathlib import Path
+
+import numpy as np
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.colors import LogNorm
+from scipy import signal
+
+REF = Path(__file__).resolve().parents[1] / "ref"
+OUT = Path(__file__).resolve().parent / "output" / "present"
+
+R_ARM = 2.0        # 手臂半径 (cm)
+SKIN_GAP = 0.2     # 磁铁表面到皮肤 (cm)，小磁铁专用
+MAGNET_H = 1.0     # 26-12-02 场图的 z 原点在木板，磁铁占 0–1 cm
+FS = 75.0          # MEC 采样率 (Hz)
+
+SMALL = "#c0392b"
+PLATE = "#1f6fd0"
+
+
+def load_field(path):
+    d = np.genfromtxt(path, delimiter=",", names=True)
+    x = np.unique(d[d.dtype.names[0]])
+    y = np.unique(d[d.dtype.names[1]])
+    B = d[d.dtype.names[2]].reshape(len(y), len(x))
+    return x, y, B
+
+
+def load_trace(path):
+    d = np.genfromtxt(path, delimiter=",", names=True)
+    return d["raw_counts"], d["processed_counts"]
+
+
+def fig_signal(path):
+    """图 1：两条实测波形（同一纵轴），一眼看出幅度与锯齿的差别。"""
+    raw_s, proc_s = load_trace(REF / "mec15" / "best_segment.csv")
+    raw_p, proc_p = load_trace(REF / "mec21" / "best_segment.csv")
+    t_s = np.arange(len(proc_s)) / FS
+    t_p = np.arange(len(proc_p)) / FS
+    lim = max(np.abs(raw_s - np.median(raw_s)).max(), np.abs(raw_p - np.median(raw_p)).max()) * 1.1
+
+    fig, axes = plt.subplots(2, 1, figsize=(7.2, 4.4), sharex=True, sharey=True)
+    for ax, raw, proc, t, c in ((axes[0], raw_s, proc_s, t_s, SMALL),
+                                (axes[1], raw_p, proc_p, t_p, PLATE)):
+        ax.plot(t, raw - np.median(raw), lw=0.5, color="0.75")
+        ax.plot(t, proc, lw=1.6, color=c)
+        ax.set_ylim(-lim, lim)
+        ax.set_yticks([])
+        for s in ("top", "right", "left"):
+            ax.spines[s].set_visible(False)
+    axes[1].set_xlabel("time / s")
+    fig.tight_layout(h_pad=0.2)
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def fig_field(path):
+    """图 2：两幅场图（同一对数色标）+ 等值线 + 手臂圆框。"""
+    xs, ys, Bs = load_field(REF / "mag_small" / "field_fitted.csv")
+    xp, yp, Bp = load_field(REF / "mag_plates" / "field_fitted.csv")
+    zs = ys - MAGNET_H                      # 换成离磁铁表面的距离
+
+    fig, axes = plt.subplots(1, 2, figsize=(10.2, 4.6))
+
+    ax = axes[0]
+    cf0 = ax.pcolormesh(xs, zs, Bs, cmap="inferno", norm=LogNorm(vmin=20, vmax=400), shading="auto")
+    fig.colorbar(cf0, ax=ax, label="|B| (mT)")
+    ax.contour(xs, zs, Bs, levels=[50, 100, 200], colors="white", linewidths=0.6)
+    th = np.linspace(0, 2 * np.pi, 300)
+    ax.plot(R_ARM * np.cos(th), SKIN_GAP + R_ARM + R_ARM * np.sin(th), color="k", lw=1.0)
+    ax.set_xlim(xs.min(), xs.max())
+    ax.set_ylim(-0.1, SKIN_GAP + 2 * R_ARM + 0.3)
+    ax.set_xlabel("x / cm")
+    ax.set_ylabel("distance above magnet / cm")
+
+    ax = axes[1]
+    cf1 = ax.pcolormesh(xp, yp, Bp, cmap="inferno", shading="auto")
+    fig.colorbar(cf1, ax=ax, label="|B| (mT)")
+    ax.contour(xp, yp, Bp, levels=[56, 58, 60], colors="white", linewidths=0.6)
+    ax.plot(R_ARM * np.cos(th), R_ARM * np.sin(th), color="k", lw=1.0)
+    ax.set_xlim(xp.min(), xp.max())
+    ax.set_ylim(yp.min(), yp.max())
+    ax.set_xlabel("x / cm")
+    ax.set_ylabel("y / cm")
+
+    fig.tight_layout()
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def fig_depth(path):
+    """图 3：两条 |B|–深度曲线 + 血管深度区域框（交点自己会说话）。"""
+    xs, ys, Bs = load_field(REF / "mag_small" / "field_fitted.csv")
+    xp, yp, Bp = load_field(REF / "mag_plates" / "field_fitted.csv")
+    d_s = ys - MAGNET_H - SKIN_GAP          # 皮肤以下深度
+    d_p = R_ARM - np.abs(yp)                # 从手臂上表面往下
+    bs = Bs[:, int(np.argmin(np.abs(xs)))]
+    bp = Bp[:, int(np.argmin(np.abs(xp)))]
+
+    keep_s = d_s >= 0
+    fig, ax = plt.subplots(figsize=(6.6, 4.2))
+    ax.axvspan(0.3, 1.5, color="0.88", zorder=0)
+    ax.semilogy(d_s[keep_s], bs[keep_s], lw=1.8, color=SMALL, label="small magnet")
+    ax.semilogy(d_p, bp, lw=1.8, color=PLATE, label="two plates")
+    ax.set_xlim(0, 2.5)
+    ax.set_ylim(15, 500)
+    ax.set_xlabel("depth below skin / cm")
+    ax.set_ylabel("|B| (mT)")
+    ax.legend(frameon=False, fontsize=8)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def fig_spectrum(path):
+    """图 4：两条**原始**波形的频谱（对数纵轴）：心搏峰与 15 Hz 锯齿同时可见。"""
+    raw_s, _ = load_trace(REF / "mec15" / "best_segment.csv")
+    raw_p, _ = load_trace(REF / "mec21" / "best_segment.csv")
+
+    fig, ax = plt.subplots(figsize=(6.6, 4.2))
+    for proc, c in ((raw_s, SMALL), (raw_p, PLATE)):
+        f, pxx = signal.periodogram(proc - proc.mean(), fs=FS, window="hann",
+                                    detrend="linear", nfft=4096)
+        ax.semilogy(f, np.sqrt(pxx), lw=1.2, color=c,
+                    label="small magnet" if c == SMALL else "two plates")
+    ax.set_xlim(0, 20)
+    ax.set_xlabel("frequency / Hz")
+    ax.set_ylabel("amplitude (a.u.)")
+    ax.legend(frameon=False, fontsize=8)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    fig_signal(OUT / "p1_signal.png")
+    fig_field(OUT / "p2_field.png")
+    fig_depth(OUT / "p3_depth.png")
+    fig_spectrum(OUT / "p4_spectrum.png")
+    print(f"wrote {OUT}/p1_signal.png p2_field.png p3_depth.png p4_spectrum.png")
+
+
+if __name__ == "__main__":
+    main()
