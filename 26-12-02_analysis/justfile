@@ -1,0 +1,31 @@
+# 26-12-02_analysis 实验入口（纯软件分析）。只从仓库根调用：
+#   just run 26-12-02_analysis     → 先从各实验取数到 ref/，再跑分析
+#   just clean 26-12-02_analysis   → 清 ref/ 与分析产物
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# 从各实验重新生成上游结果到本目录 ref/（ref/ 不入库）
+ref:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    a={{justfile_directory()}}
+    root=$(cd "$a/.." && pwd)
+    cd "$root"
+    echo "== mec 26-11-15 -> ref/mec15"
+    just run 26-11-15 --out "$a/ref/mec15"
+    echo "== mec 26-11-21 -> ref/mec21"
+    just run 26-11-21 --out "$a/ref/mec21"
+    echo "== mec 26-11-12 -> ref/mec12 (appendix only)"
+    just run 26-11-12 --out "$a/ref/mec12"
+    echo "== field 26-12-02 (small magnet) -> ref/mag_small"
+    just run 26-12-02 --plot --out "$a/ref/mag_small" --csv field_fitted.csv --png field_fitted.png
+    echo "== field 26-12-01 (plates) -> ref/mag_plates"
+    just run 26-12-01 --compare --out "$a/ref/mag_plates"
+
+# 运行分析（依赖 ref）
+run: ref
+    cd {{justfile_directory()}}/code-draft && uv run --project {{justfile_directory()}}/.. python main.py
+
+# 清掉 ref/ 与分析产物
+clean:
+    rm -rf {{justfile_directory()}}/ref {{justfile_directory()}}/code-draft/output
+    @echo "cleaned {{justfile_directory()}}"

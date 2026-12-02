@@ -1,0 +1,441 @@
+"""26-12-02_analysis：量化"磁场测量空间"与"场强对待测信号的影响"（纯 2-D 分析）。
+
+输入（由 justfile 的 `ref` 配方从各实验重新生成到 ../ref/）：
+  ref/mag_small/field_fitted.csv   26-12-02 小磁铁 1×2×2 cm 的 |B| 场图（x–z 平面）
+  ref/mag_plates/field_fitted.csv  26-12-01 两平板间隙 5 cm 的 |B| 场图（x–y 平面）
+  ref/mec15/metrics.json, ref/mec21/metrics.json   两次 MEC 实验的指标
+  ref/mec12/metrics.json           11-12（质量差，仅附录）
+
+假设（见 docs/README.md）：
+  * 只做平面（2-D）分析，磁场左右/上下对称；
+  * 手臂近似为半径 r_arm 的圆/半圆（青年男性前臂 D ≈ 4 cm → r_arm = 2.0 cm 可调）；
+  * 小磁铁贴皮肤，磁铁极面到皮肤 0.2 cm；场图实测 z ≥ 1 cm，0.2–1 cm 段按幂律外推；
+  * 平板磁铁板面尺寸未知 → 面积/积分按"实测平面"给，必要时按单位板宽归一。
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+from pathlib import Path
+
+import numpy as np
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.colors import LogNorm
+
+R_ARM = 2.0          # 手臂半径 (cm)，青年男性前臂直径 ~4 cm
+SKIN_GAP = 0.2       # 小磁铁极面到皮肤的距离 (cm)
+PLATE_GAP = 5.0      # 两平板间距 (cm)
+PLATE_W = 10.0       # 板宽 (cm, 沿 x，扫描只覆盖中央 5 cm)
+PLATE_L = 20.0       # 板长 (cm, 沿手臂方向 z)
+EXTRAP_MAX = 1.0     # 小磁铁场图实测起始高度 (cm)
+
+
+# ---------------------------------------------------------------- 读入
+def load_grid(path):
+    """读 field CSV（x_cm, y_cm, B_mT）→ x, y, B(ny, nx)。"""
+    d = np.genfromtxt(path, delimiter=",", names=True)
+    x = np.unique(d[d.dtype.names[0]])
+    y = np.unique(d[d.dtype.names[1]])
+    B = d[d.dtype.names[2]].reshape(len(y), len(x))
+    return x, y, B
+
+
+def bilinear(x, y, B, xq, yq):
+    ix = np.clip(np.searchsorted(x, xq) - 1, 0, len(x) - 2)
+    iy = np.clip(np.searchsorted(y, yq) - 1, 0, len(y) - 2)
+    tx = (xq - x[ix]) / (x[ix + 1] - x[ix])
+    ty = (yq - y[iy]) / (y[iy + 1] - y[iy])
+    return ((1 - ty) * ((1 - tx) * B[iy, ix] + tx * B[iy, ix + 1])
+            + ty * ((1 - tx) * B[iy + 1, ix] + tx * B[iy + 1, ix + 1]))
+
+
+def decay_exponent(x, y, B, xt=0.0, lo=1.0, hi=4.0):
+    """沿 x=xt 的 |B| ∝ d^-n 拟合（小磁铁：d = z）。"""
+    k = int(np.argmin(np.abs(x - xt)))
+    sel = (y >= lo) & (y <= hi)
+    n, c = np.polyfit(np.log(y[sel]), np.log(B[sel, k]), 1)
+    return float(-n), float(np.exp(c))
+
+
+# ---------------------------------------------------------------- 几何
+def arm_region_small(x, y, r=R_ARM, gap=SKIN_GAP):
+    """小磁铁：手臂在皮肤上方 → 半圆盘 (x² + (z-gap)² ≤ r², z ≥ gap)。"""
+    X, Y = np.meshgrid(x, y)
+    return (X ** 2 + (Y - gap) ** 2 <= r ** 2) & (Y >= gap)
+
+
+def arm_region_plates(x, y, r=R_ARM):
+    """平板：手臂在间隙中心悬空 → 圆盘 (x² + y² ≤ r²)。"""
+    X, Y = np.meshgrid(x, y)
+    return X ** 2 + Y ** 2 <= r ** 2
+
+
+def extend_below(x, y, B, gap=SKIN_GAP):
+    """把小磁铁场图向下补到 gap（实测从 EXTRAP_MAX 开始）。
+
+    z < 1 cm 段**不做幂律外推**：把 z = 1 cm 的值沿平面平移（clamp）作为保守下界。
+    幂律在 1–4 cm 上成立（n ≈ 2.5），外推到 0.2 cm 会给出 ~20 T 的荒谬值，不能用于积分。
+    """
+    if gap >= y[0]:
+        return x, y, B
+    ynew = np.arange(gap, y[-1] + 1e-9, y[1] - y[0])
+    Bnew = np.vstack([np.repeat(B[:1], (ynew < y[0]).sum(), axis=0), B])
+    return x, ynew, Bnew
+
+
+# ---------------------------------------------------------------- 指标
+THRESHOLDS = (10, 20, 50, 100, 200)   # 绝对阈值 (mT)，两种配置用同一套便于比较
+
+
+def field_metrics(name, x, y, B, mask, thresholds=THRESHOLDS, area_ref=None):
+    """测量空间指标：绝对阈值下的面积/覆盖、均值、场强积分、梯度。
+
+    mask 只覆盖"有实测数据的区域"；area_ref 给覆盖率的分母（默认 = mask 面积）。
+    """
+    dx = x[1] - x[0]
+    dy = y[1] - y[0]
+    area = dx * dy
+    Ba = B[mask]
+    A_arm = mask.sum() * area
+    A_ref = area_ref if area_ref is not None else A_arm
+    out = dict(config=name, r_arm=R_ARM,
+               A_measured_cm2=float(A_arm), A_ref_cm2=float(A_ref),
+               B_arm_min=float(Ba.min()), B_arm_max=float(Ba.max()),
+               B_arm_mean=float(Ba.mean()),
+               A_arm_cm2=float(A_arm))
+    for thr in thresholds:
+        m = mask & (B >= thr)
+        out[f"coverage_ge{thr}mT"] = float(m.sum() * area / A_ref)
+        out[f"area_ge{thr}mT_cm2"] = float(m.sum() * area)
+    gy, gx = np.gradient(B, dy, dx)
+    g = np.hypot(gx, gy)[mask]
+    out["grad_mean_mT_per_cm"] = float(g.mean())
+    out["int_B_dA"] = float(Ba.sum() * area)
+    out["int_B2_dA"] = float((Ba ** 2).sum() * area)
+    out["mean_B2"] = float((Ba ** 2).mean())
+    return out
+
+
+def reach_profile(dist, profile, thresholds=THRESHOLDS):
+    """沿某条一维剖面，|B| ≥ 阈值能延伸到多远（返回 dict）。"""
+    out = {}
+    for thr in thresholds:
+        ok = dist[profile >= thr]
+        out[f"reach_ge{thr}mT_cm"] = float(ok.max()) if len(ok) else 0.0
+    return out
+
+
+def scaling_exponent(mask_a, Ba, mask_b, Bb, area, ratio):
+    """解 p 使 ∫B^p dA(平板) / ∫B^p dA(小磁铁) = ratio（信号幅度比）。"""
+    ps = np.arange(0.2, 6.0, 0.01)
+    f = []
+    for p in ps:
+        ia = np.sum(Ba ** p) * area
+        ib = np.sum(Bb ** p) * area
+        f.append(ib / ia - ratio)
+    f = np.array(f)
+    idx = np.where(np.diff(np.sign(f)) != 0)[0]
+    if not len(idx):
+        return float("nan"), ps, f
+    return float(ps[idx[0]]), ps, f
+
+
+# ---------------------------------------------------------------- 图
+def plot_space(grids, path):
+    fig, axes = plt.subplots(1, 2, figsize=(13.4, 5.4))
+
+    x, y, B = grids["small"]
+    ax = axes[0]
+    cf = ax.pcolormesh(x, y, B, cmap="inferno", norm=LogNorm(vmin=B.min(), vmax=B.max()),
+                       shading="auto")
+    for frac, ls in ((0.5, "-"), (0.2, "--"), (0.1, ":")):
+        ax.contour(x, y, B, levels=[frac * B.max()], colors="white",
+                   linewidths=0.8, linestyles=ls)
+    th = np.linspace(0, np.pi, 200)
+    ax.plot(R_ARM * np.cos(th), SKIN_GAP + R_ARM * np.sin(th), color="C0", lw=1.6,
+            label=f"arm (r={R_ARM} cm)")
+    ax.axhline(SKIN_GAP, color="C0", lw=1.0, ls="--")
+    ax.axhspan(1e-9, EXTRAP_MAX, color="C0", alpha=0.10)
+    ax.text(-3.6, 0.55, "extrapolated\n(z < 1 cm)", color="C0", fontsize=7)
+    ax.add_patch(plt.Rectangle((-1.0, -1.0), 2.0, 1.0, fc="0.25", ec="white"))
+    ax.text(0, -0.5, "magnet", color="white", ha="center", va="center", fontsize=8)
+    ax.set_xlim(x.min(), x.max())
+    ax.set_ylim(-1.1, y.max())
+    ax.set_xlabel("x / cm")
+    ax.set_ylabel("z / cm (distance above magnet)")
+    ax.set_title("(a) small magnet 1x2x2 cm on skin (plane z0x)", fontsize=10)
+    ax.legend(fontsize=8, loc="upper right")
+    fig.colorbar(cf, ax=ax, label="|B| (mT)")
+
+    x, y, B = grids["plates"]
+    ax = axes[1]
+    cf = ax.pcolormesh(x, y, B, cmap="inferno", norm=LogNorm(vmin=B.min(), vmax=B.max()),
+                       shading="auto")
+    for frac, ls in ((0.5, "-"), (0.2, "--"), (0.1, ":")):
+        ax.contour(x, y, B, levels=[frac * B.max()], colors="white",
+                   linewidths=0.8, linestyles=ls)
+    th = np.linspace(0, 2 * np.pi, 300)
+    ax.plot(R_ARM * np.cos(th), R_ARM * np.sin(th), color="C0", lw=1.6,
+            label=f"arm cross-section (r={R_ARM} cm)")
+    for yb in (-PLATE_GAP / 2, PLATE_GAP / 2):
+        ax.axhline(yb, color="white", lw=2.0)
+    ax.set_xlim(x.min(), x.max())
+    ax.set_ylim(y.min(), y.max())
+    ax.set_xlabel("x / cm")
+    ax.set_ylabel("y / cm (between plates)")
+    ax.set_title("(b) two plates, gap 5 cm, arm suspended at centre", fontsize=10)
+    ax.legend(fontsize=8, loc="upper right")
+    fig.colorbar(cf, ax=ax, label="|B| (mT)")
+
+    fig.suptitle("measurement space: contours at 50 / 20 / 10 % of peak |B| (white, solid/dashed/dotted)",
+                 fontsize=10)
+    fig.tight_layout()
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_decay(decay, path):
+    fig, axes = plt.subplots(1, 2, figsize=(12.6, 4.2))
+
+    d, b, n, c, measured = decay["small"]
+    ax = axes[0]
+    ax.loglog(d, b, "o-", ms=2.5, lw=1.0, color="C3", label="fit map (x = 0)")
+    ax.loglog(d, c * d ** (-n), "--", lw=0.9, color="0.3",
+              label=f"power law, n = {n:.2f}")
+    ax.axvspan(d.min(), measured, color="C0", alpha=0.10)
+    ax.text(1.05, b.max() * 0.5, "extrapolated", color="C0", fontsize=7, rotation=90)
+    ax.set_xlabel("distance above magnet / cm")
+    ax.set_ylabel("|B| (mT)")
+    ax.set_title("(a) small magnet: decay along axis", fontsize=10)
+    ax.grid(alpha=0.3, which="both")
+    ax.legend(fontsize=8)
+
+    d, b, lam = decay["plates"]
+    ax = axes[1]
+    ax.semilogy(d, b, "o-", ms=2.5, lw=1.0, color="C1")
+    ax.set_xlabel("distance from mid-plane / cm")
+    ax.set_ylabel("|B| (mT)")
+    ax.set_title(f"(b) plates: |B| vs |y| at x = 0 (only 1.2x variation)", fontsize=10)
+    ax.grid(alpha=0.3, which="both")
+
+    fig.tight_layout()
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_scaling(sig, ps, f, p_star, sens, path):
+    fig = plt.figure(figsize=(13.4, 4.4))
+    gs = fig.add_gridspec(1, 3, wspace=0.32)
+
+    ax = fig.add_subplot(gs[0, 0])
+    labels = ["signal p2p", "SNR", "fs/5 artifact"]
+    small = [1.0, 1.0, 1.0]
+    plate = [sig["p2p_ratio"], sig["snr_ratio"], sig["art_ratio"]]
+    idx = np.arange(3)
+    ax.bar(idx - 0.19, small, 0.38, label="11-15 small magnet", color="C3")
+    ax.bar(idx + 0.19, plate, 0.38, label="11-21 plates", color="C1")
+    for i, v in zip(idx, plate):
+        ax.text(i + 0.19, v + 0.02, f"{v:.2f}", ha="center", fontsize=8)
+    ax.set_xticks(idx, labels)
+    ax.set_ylabel("normalised to small magnet")
+    ax.set_title("(a) measured response", fontsize=10)
+    ax.legend(fontsize=8, loc="lower center", bbox_to_anchor=(0.5, 1.12), ncol=2,
+              frameon=False)
+    ax.set_ylim(0, 1.15)
+    ax.grid(alpha=0.3, axis="y")
+
+    ax = fig.add_subplot(gs[0, 1])
+    ax.plot(ps, f, lw=1.4, color="C0")
+    ax.axhline(0, color="0.4", lw=0.8)
+    if np.isfinite(p_star):
+        ax.axvline(p_star, color="C3", ls="--", lw=1.0, label=f"p* = {p_star:.2f}")
+        ax.legend(fontsize=8)
+    ax.set_xlabel("exponent p in signal ∝ ∫ B^p dA")
+    ax.set_ylabel("ratio(plates/small) − measured")
+    ax.set_title("(b) exponent implied by the two configs", fontsize=10)
+    ax.grid(alpha=0.3)
+
+    ax = fig.add_subplot(gs[0, 2])
+    names = [f"r_arm={r}" for r in sens["r"]] + [str(g) for g in sens["gap"]]
+    vals = sens["p_star"]
+    ax.bar(range(len(vals)), vals, color="C2")
+    ax.set_xticks(range(len(vals)), names, rotation=30, fontsize=7)
+    ax.set_ylabel("p*")
+    ax.set_title("(c) sensitivity to geometry assumptions", fontsize=10)
+    ax.grid(alpha=0.3, axis="y")
+
+    fig.suptitle("field strength vs measured signal: two configurations only, so p is indicative, not calibrated",
+                 fontsize=10)
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+# ---------------------------------------------------------------- 入口
+def verify_inputs(root, cfg):
+    """核对上游原始数据的 sha256 是否与输入指针一致（防静默改数据）。"""
+    import hashlib
+    bad = []
+    for key, spec in cfg.get("upstream", {}).items():
+        path = root / spec["path"]
+        if not path.exists():
+            bad.append(f"{spec['path']}: missing")
+        elif hashlib.sha256(path.read_bytes()).hexdigest() != spec["sha256"]:
+            bad.append(f"{spec['path']}: sha256 changed")
+    return bad
+
+
+def main():
+    ap = argparse.ArgumentParser(description="磁场测量空间与场强-信号关系（2-D）")
+    ap.add_argument("--ref", default=None, help="默认 ../ref")
+    ap.add_argument("--out", default=None, help="默认 ../code-draft/output")
+    args = ap.parse_args()
+
+    here = Path(__file__).resolve()
+    ref = Path(args.ref) if args.ref else here.parents[1] / "ref"
+    out = Path(args.out) if args.out else here.parent.parent / "code-draft" / "output"
+    out.mkdir(parents=True, exist_ok=True)
+
+    import tomllib
+    cfg = tomllib.loads((here.parents[1] / "raw" / "inputs.toml").read_text())
+    issues = verify_inputs(here.parents[2], cfg)
+    for msg in issues:
+        print(f"[warn] input drifted: {msg}")
+
+    xs, ys, Bs = load_grid(ref / "mag_small" / "field_fitted.csv")
+    xp, yp, Bp = load_grid(ref / "mag_plates" / "field_fitted.csv")
+
+    # ---- 测量空间（小磁铁：向下外推到皮肤；平板：原网格）
+    n_small, c_small = decay_exponent(xs, ys, Bs)
+    xs2, ys2, Bs2 = extend_below(xs, ys, Bs)
+    mask_s = arm_region_small(xs2, ys2)
+    mask_p = arm_region_plates(xp, yp)
+    area = (xs2[1] - xs2[0]) * (ys2[1] - ys2[0])
+
+    # 小磁铁：z < 1 cm 没有实测，覆盖率只在有数据的区域上统计（分母仍是整个手臂截面）
+    Xs2, Ys2 = np.meshgrid(xs2, ys2)
+    mask_s_meas = mask_s & (Ys2 >= EXTRAP_MAX)
+    fm_small = field_metrics("small_magnet", xs2, ys2, Bs2, mask_s_meas,
+                             area_ref=mask_s.sum() * area)
+    fm_plates = field_metrics("two_plates", xp, yp, Bp, mask_p)
+    fm_small["decay_exponent"] = n_small
+    kx = int(np.argmin(np.abs(xs2)))
+    fm_small.update(reach_profile(ys2, Bs2[:, int(np.argmin(np.abs(xs2)))]))
+    fm_small["B_at_1cm"] = float(bilinear(xs, ys, Bs, 0.0, EXTRAP_MAX))
+    fm_small["B_at_skin_clamped"] = float(bilinear(xs2, ys2, Bs2, 0.0, SKIN_GAP))
+    fm_small["near_field_measured"] = False
+    fm_small["coverage_normalised_by"] = "full arm cross-section; only z >= 1 cm enters the numerator"
+    fm_plates["B_at_arm_surface"] = float(bilinear(xp, yp, Bp, 0.0, R_ARM))
+    kp = int(np.argmin(np.abs(xp)))
+    fm_plates.update(reach_profile(np.abs(yp), Bp[:, kp]))
+    fm_plates.pop("reach_ge10mT_cm", None) if False else None
+
+    # ---- 信号
+    m15 = json.load(open(ref / "mec15" / "metrics.json"))
+    m21 = json.load(open(ref / "mec21" / "metrics.json"))
+    sig = dict(p2p_small=m15["best_p2p"], p2p_plates=m21["best_p2p"],
+               snr_small=m15["best_snr"], snr_plates=m21["best_snr"],
+               art_small=m15["art_p2p"], art_plates=m21["art_p2p"],
+               r_small=m15["best_r"], r_plates=m21["best_r"])
+    m12 = json.load(open(ref / "mec12" / "metrics.json"))
+    sig["p2p_1212"] = m12["best_p2p"]
+    sig["snr_1212"] = m12["best_snr"]
+    sig["art_1212"] = m12["art_p2p"]
+    sig["r_1212"] = m12["best_r"]
+    sig["p2p_ratio"] = sig["p2p_plates"] / sig["p2p_small"]
+    sig["snr_ratio"] = sig["snr_plates"] / sig["snr_small"]
+    sig["art_ratio"] = sig["art_plates"] / sig["art_small"]
+
+    # 只用两边都有实测的区域做标定（小磁铁 z >= 1 cm），避免近场假设污染指数
+    Bs_arm = Bs2[mask_s_meas]
+    Bp_arm = Bp[mask_p]
+    p_star, ps, f = scaling_exponent(mask_s_meas, Bs_arm, mask_p, Bp_arm, area, sig["p2p_ratio"])
+    q_star, _, _ = scaling_exponent(mask_s_meas, Bs_arm, mask_p, Bp_arm, area, sig["art_ratio"])
+    p_clamp, _, _ = scaling_exponent(mask_s, Bs2[mask_s], mask_p, Bp_arm, area, sig["p2p_ratio"])
+
+    # ---- 敏感性：手臂半径与贴附间隙
+    sens = dict(r=[], gap=[], p_star=[])
+    for r in (1.8, 2.0, 2.2):
+        ms = arm_region_small(xs2, ys2, r=r) & (Ys2 >= EXTRAP_MAX)
+        mp = arm_region_plates(xp, yp, r=r)
+        p_, _, _ = scaling_exponent(ms, Bs2[ms], mp, Bp[mp], area, sig["p2p_ratio"])
+        sens["r"].append(r)
+        sens["p_star"].append(p_)
+    base = len(sens["p_star"])
+    sens["gap"].append("near-field clamped")
+    sens["p_star"].append(p_clamp)
+
+    # ---- 落盘
+    with open(out / "field_metrics.csv", "w", newline="") as fh:
+        keys = sorted(set(fm_small) | set(fm_plates))
+        w = csv.DictWriter(fh, fieldnames=keys)
+        w.writeheader()
+        for row in (fm_small, fm_plates):
+            w.writerow({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()})
+    with open(out / "signal_metrics.csv", "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["quantity", "small_magnet_11-15", "plates_11-21", "ratio"])
+        w.writerow(["template p2p (counts)", f"{sig['p2p_small']:.2f}", f"{sig['p2p_plates']:.2f}",
+                    f"{sig['p2p_ratio']:.3f}"])
+        w.writerow(["SNR", f"{sig['snr_small']:.2f}", f"{sig['snr_plates']:.2f}",
+                    f"{sig['snr_ratio']:.3f}"])
+        w.writerow(["fs/5 artifact p2p (counts)", f"{sig['art_small']:.2f}", f"{sig['art_plates']:.2f}",
+                    f"{sig['art_ratio']:.3f}"])
+        w.writerow(["beat r", f"{sig['r_small']:.2f}", f"{sig['r_plates']:.2f}", ""])
+        w.writerow([])
+        w.writerow(["appendix: 11-12 (same magnet as 11-15, poor data)", "", "", ""])
+        w.writerow(["template p2p (counts)", f"{sig['p2p_small']:.2f}", f"{sig['p2p_1212']:.2f}", ""])
+        w.writerow(["SNR", f"{sig['snr_small']:.2f}", f"{sig['snr_1212']:.2f}", ""])
+        w.writerow(["fs/5 artifact p2p (counts)", f"{sig['art_small']:.2f}", f"{sig['art_1212']:.2f}", ""])
+        w.writerow(["beat r", f"{sig['r_small']:.2f}", f"{sig['r_1212']:.2f}", ""])
+    with open(out / "scaling.csv", "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["quantity", "value"])
+        w.writerow(["p_star_signal", f"{p_star:.3f}"])
+        w.writerow(["q_star_artifact", f"{q_star:.3f}"])
+        for r, p_ in zip(sens["r"], sens["p_star"][:base]):
+            w.writerow([f"p_star_r_arm_{r}", f"{p_:.3f}"])
+        for g, p_ in zip(sens["gap"], sens["p_star"][base:]):
+            w.writerow([f"p_star_{g.replace(' ', '_')}", f"{p_:.3f}"])
+    summary = dict(sig=sig, p_star=p_star, q_star=q_star, sens=sens,
+                   field=dict(small=fm_small, plates=fm_plates))
+    (out / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False) + "\n")
+
+    plot_space({"small": (xs2, ys2, Bs2), "plates": (xp, yp, Bp)}, out / "fig_space.png")
+    decay = dict(small=(ys2, Bs2[:, int(np.argmin(np.abs(xs2)))], n_small, c_small, EXTRAP_MAX),
+                 plates=(np.abs(yp), Bp[:, int(np.argmin(np.abs(xp)))], None))
+    plot_decay(decay, out / "fig_decay.png")
+    plot_scaling(sig, ps, f, p_star, sens, out / "fig_scaling.png")
+
+    # ---- 控制台摘要
+    print(f"arm model: r = {R_ARM} cm, skin gap = {SKIN_GAP} cm, plate gap = {PLATE_GAP} cm, "
+          f"plate face {PLATE_W}x{PLATE_L} cm (scan covers {xp.max() - xp.min():.1f} of {PLATE_W} cm width; 2-D only)")
+    print(f"small magnet : B(1 cm) = {fm_small['B_at_1cm']:.0f} mT (z < 1 cm not measured, clamped), "
+          f"decay n = {n_small:.2f}, arm-mean B = {fm_small['B_arm_mean']:.0f} mT")
+    print(f"             : reach along axis >= 20/50/100 mT -> "
+          f"{fm_small['reach_ge20mT_cm']:.1f}/{fm_small['reach_ge50mT_cm']:.1f}/"
+          f"{fm_small['reach_ge100mT_cm']:.1f} cm; arm-area coverage >= 20/50 mT -> "
+          f"{fm_small['coverage_ge20mT'] * 100:.0f}/{fm_small['coverage_ge50mT'] * 100:.0f} %")
+    print(f"two plates   : B(arm surface) = {fm_plates['B_at_arm_surface']:.1f} mT, "
+          f"arm-mean B = {fm_plates['B_arm_mean']:.1f} mT, "
+          f"arm-area coverage >= 20/50 mT -> "
+          f"{fm_plates['coverage_ge20mT'] * 100:.0f}/{fm_plates['coverage_ge50mT'] * 100:.0f} %")
+    print(f"signal       : p2p {sig['p2p_small']:.1f} -> {sig['p2p_plates']:.1f} "
+          f"({sig['p2p_ratio'] * 100:.0f} %), SNR {sig['snr_small']:.2f} -> {sig['snr_plates']:.2f} "
+          f"({sig['snr_ratio'] * 100:.0f} %), artifact {sig['art_small']:.1f} -> {sig['art_plates']:.1f} "
+          f"({sig['art_ratio'] * 100:.0f} %)")
+    print(f"scaling      : p* = {p_star:.2f} (signal), q* = {q_star:.2f} (artifact); "
+          f"sensitivity p* = {[round(v, 2) for v in sens['p_star']]}")
+    print(f"appendix 11-12 (same magnet, poor): p2p {sig['p2p_1212']:.1f}, "
+          f"SNR {sig['snr_1212']:.2f}, artifact {sig['art_1212']:.1f} "
+          f"-> same-config artifact spread {sig['art_1212']:.1f}-{sig['art_small']:.1f} counts")
+    print(f"wrote {out}/{{field_metrics.csv,signal_metrics.csv,scaling.csv,summary.json,"
+          f"fig_space.png,fig_decay.png,fig_scaling.png}}")
+
+
+if __name__ == "__main__":
+    main()

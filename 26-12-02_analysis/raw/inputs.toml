@@ -1,0 +1,24 @@
+# 26-12-02_analysis 的输入指针：只记录路径与 sha256，不复制数据。
+# 上游产物由本目录 justfile 的 `ref` 配方重新生成到 ref/（不入库）。
+
+[upstream]
+mag_small_raw = { path = "26-12-02/raw/raw_data.toml", sha256 = "b487544888676ebd30e8d4cd9c8200633da4fecbcabfd37600f18b0dd5ebbc39" }
+mag_plates_raw = { path = "26-12-01/raw/plate_gap5cm.toml", sha256 = "6c572d4dd461a3b0ea89693f2b06bdfac59e6c587f53147947baadf91b92a553" }
+mec12_manifest = { path = "26-11-12/docs/manifest.csv", sha256 = "59aa439f9233d32e967e2a1aed2c2d6579a30e161c1185064a777f1a63af7ca9" }
+mec15_manifest = { path = "26-11-15/docs/manifest.csv", sha256 = "4079876ee4d4a5b01eee2e4ae65b74cc907ff48644402b0fb2a4b7013256e9e8" }
+mec21_manifest = { path = "26-11-21/docs/manifest.csv", sha256 = "d67e93c8d58e47e620afeb4f987499299be01e20d9937c395048a289470d6079" }
+
+[derived]
+mag_small = "ref/mag_small/field_fitted.csv"
+mag_plates = "ref/mag_plates/field_fitted.csv"
+mec15 = "ref/mec15/metrics.json"
+mec21 = "ref/mec21/metrics.json"
+mec12 = "ref/mec12/metrics.json"
+
+[geometry]
+r_arm_cm = 2.0
+skin_gap_cm = 0.2
+plate_gap_cm = 5.0
+plate_width_cm = 10.0
+plate_length_cm = 20.0
+note = "plate face is 10 x 20 cm; the scan covered only the central 5 cm of the 10 cm width"

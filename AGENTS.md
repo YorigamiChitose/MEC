@@ -20,6 +20,8 @@ MEC/
 ├── .venv/                    ❌ 全项目共用的虚拟环境，`just sync` 维护
 │
 ├── YY-MM-DD/                 ✅ 每次实验一个，如 26-12-02；内部由自己的 .gitignore 全权管理
+├── YY-MM-DD_<slug>/          ✅ 同一日期的附属实验，如 26-12-02_analysis（纯分析、无新数据）
+│   ├── ref/                  ❌ 跨实验取数区（由 just 重新生成），不入库
 │   ├── .gitignore            ✅ 日期白名单（唯一真源，§5.1）
 │   ├── justfile              ✅ 该实验的 run / clean，由顶层 just 调用
 │   ├── raw/                  ✅ 原始数据：只读、全量入库
@@ -101,6 +103,8 @@ just clean-all                # 清理所有实验生成物 + results/、common/
 
 - `output/`、`results/`、`common/figures/` 中每个文件都必须能由仓库内代码一键重跑得到；生成命令写进 `docs/README.md`「复现」，且必须是**一条 `just` 调用**。
 - 每个代码目录的入口脚本固定为 `main.py`；该实验的 `YY-MM-DD/justfile` 的 `run` 负责指出跑 `code-draft/` 还是 `code-final/`。
+- 跨实验分析：只读其它日期目录的 `raw/` 与 `code-draft/output/`，产物写自己的 `output/`；
+  需要上游结果时写进自己的 `ref/`（不入库），并用 `raw/inputs.toml` 记录路径 + sha256 做校验。
 - 原始记录到"可分析片段"的整理（去坏文件、分场次、去重、拼接）必须是**代码里的一个步骤**，
   输出到 `output/`；禁止手工改名、手工拼接或手工删记录。拼接只在重叠可验证时进行（见 §9）。
 - 代码禁止硬编码绝对路径；用 `pathlib.Path(__file__).resolve().parents[n]` 定位，输出默认写到自己所属的 `output/`，并支持 `--out` 覆盖；脚本自己 `mkdir -p` 输出目录。
@@ -166,7 +170,7 @@ Refs: 26-12-02
 ### 5.3 入库范围与禁忌
 
 - 入库：源码 / 脚本 / 配置 / 文本 / Markdown + `raw/` 原始数据。
-- 不入库：`output/`、`results/`、`common/figures/`、`.venv/`、缓存、日志、模型权重、>10MB 中间二进制。以上均为可安全再生成内容，`just clean-all` 会整目录清掉，由代码重新生成。
+- 不入库：`output/`、`ref/`、`results/`、`common/figures/`、`.venv/`、缓存、日志、模型权重、>10MB 中间二进制。以上均为可安全再生成内容，`just clean-all` 会整目录清掉，由代码重新生成。
 - 单文件 >10MB：先询问用户，优先 git-lfs，或放仓库外并在 `docs/README.md` 记录来源 + sha256。
 - 禁止 `git add -A` / `git add .` 盲提交，用显式路径。
 - 禁止 `push --force`、禁止改写已推送历史；`git init` 之外的仓库级操作（删分支、`reset --hard`、`clean -fd`）需用户同意。
@@ -219,6 +223,7 @@ just run <yy-mm-dd>       # 参数透传给该实验的 main.py
 | 26-12-02 | just 改为顶层入口 + 日期子 justfile：顶层仅 default/new/sync/run/clean/clean-all，`run` 必须带参数（日期或 `all`），实际执行由 `<date>/justfile` 决定 | 用户 |
 | 26-12-02 | `clean-all` 纳入顶层 `results/` 与 `common/figures/`（二者均视为可安全再生成） | 用户 |
 | 26-12-02 | `raw/` 改为短名 `recNN.mat` + `docs/manifest.csv` 溯源；新增"原始记录 → 可分析片段"预处理步骤（去坏文件/分场次/去重/可验证拼接），禁止手工整理 | 用户 |
+| 26-12-02 | 允许 `YY-MM-DD_<slug>/` 附属实验目录（如 `26-12-02_analysis`）；跨实验取数写入其 `ref/`（不入库，由 just 重新生成），入口脚本支持 `--out` | 用户 |
 
 ## 9. 已知陷阱（实际踩过）
 
