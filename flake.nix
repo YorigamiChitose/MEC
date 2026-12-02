@@ -35,10 +35,14 @@
           };
 
           shellHook = ''
+            # recipe 名补全（在 code 目录里直接 `just ru<TAB>`）
+            case "''${SHELL##*/}" in
+              zsh)  eval "$(just --completions zsh)" ;;
+              bash) eval "$(just --completions bash)" ;;
+              fish) just --completions fish | source ;;
+            esac
             echo "MEC devshell | $(python3 --version) | uv $(uv --version)"
-            echo "用法: just --list"
-            echo "例:   just sync 26-12-02/code-draft"
-            echo "      just run 26-12-02/code-draft fit_magnet.py --data ../raw/raw_data.toml --plot"
+            echo "日常: cd <yy-mm-dd>/code-draft && just sync && just run --plot"
           '';
         };
       });

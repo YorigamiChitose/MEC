@@ -79,28 +79,33 @@ def plot_field(xi, zi, Bi, cfg, outpath):
     ax.set_title("Fitted |B| field on z0x plane (log scale)")
     fig.colorbar(cf, ax=ax, label="|B| (mT)")
     fig.tight_layout()
-    fig.savefig(outpath, dpi=150)
+    fig.savefig(outpath, dpi=300)
     plt.close(fig)
 
 
 def main():
     ap = argparse.ArgumentParser(description="拟合磁铁上方竖直平面磁场分布")
-    ap.add_argument("--data", default="raw_data.toml", help="原始数据 TOML 路径")
+    ap.add_argument("--data", default="../raw/raw_data.toml", help="原始数据 TOML 路径")
     ap.add_argument("--dx", type=float, default=0.1, help="x 采样间距 (cm)")
     ap.add_argument("--dz", type=float, default=0.1, help="z 采样间距 (cm)")
-    ap.add_argument("--csv", default="field_fitted.csv", help="输出 CSV 路径")
+    ap.add_argument("--csv", default="output/field_fitted.csv", help="输出 CSV 路径")
     ap.add_argument("--plot", action="store_true", help="输出分布图 PNG")
-    ap.add_argument("--png", default="field_fitted.png", help="分布图 PNG 路径")
+    ap.add_argument("--png", default="output/field_fitted.png", help="分布图 PNG 路径")
     args = ap.parse_args()
 
     here = os.path.dirname(os.path.abspath(__file__))
-    data_path = args.data if os.path.isabs(args.data) else os.path.join(here, args.data)
+
+    def resolve(p):
+        return p if os.path.isabs(p) else os.path.join(here, p)
+
+    data_path = resolve(args.data)
     cfg = load_raw(data_path)
 
     x, z, B = build_full_grid(cfg)
     xi, zi, Bi = fit_field(x, z, B, args.dx, args.dz)
 
-    csv_path = args.csv if os.path.isabs(args.csv) else os.path.join(here, args.csv)
+    csv_path = resolve(args.csv)
+    os.makedirs(os.path.dirname(csv_path), exist_ok=True)
     write_csv(xi, zi, Bi, csv_path)
 
     nz = Bi.shape[1]
@@ -112,7 +117,8 @@ def main():
     print(f"[OK] 已写 CSV: {csv_path}")
 
     if args.plot:
-        png_path = args.png if os.path.isabs(args.png) else os.path.join(here, args.png)
+        png_path = resolve(args.png)
+        os.makedirs(os.path.dirname(png_path), exist_ok=True)
         plot_field(xi, zi, Bi, cfg, png_path)
         print(f"[OK] 已写分布图: {png_path}")
 
