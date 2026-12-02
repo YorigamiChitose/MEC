@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import tomllib
 from pathlib import Path
@@ -149,6 +150,21 @@ def main():
                 y_cm=float(lines[i]["y"]),
                 mean_abs_diff=float(np.mean(np.abs(lines[i]["b"][:len(x)] - lines[n - 1 - i]["b"][:len(x)]))))
            for i in range(n // 2)]
+    # x 方向的缓慢倾斜（拟合成直线，记录斜率与 5 cm 跨度上的变化量）
+    tilt = []
+    for d in lines:
+        k, c0 = np.polyfit(d["x"], d["b"], 1)
+        tilt.append(dict(line=d["name"], y_cm=float(d["y"]),
+                         slope_mT_per_cm=float(k),
+                         delta_over_5cm_mT=float(k * 5.0)))
+    with open(out / "lines.csv", "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["line", "y_cm", "n", "mean_mT", "std_mT", "min_mT", "max_mT",
+                    "slope_mT_per_cm", "delta_over_5cm_mT"])
+        for d, s in zip(lines, tilt):
+            w.writerow([d["name"], f"{d['y']:.4f}", len(d["b"]), f"{d['b'].mean():.3f}",
+                        f"{d['b'].std():.3f}", f"{d['b'].min():.3f}", f"{d['b'].max():.3f}",
+                        f"{s['slope_mT_per_cm']:+.4f}", f"{s['delta_over_5cm_mT']:+.3f}"])
     iy, ix = np.unravel_index(Bi.argmax(), Bi.shape)
     summary = dict(
         n_lines=len(lines), n_x=len(x), x_min=float(x[0]), x_max=float(x[-1]),
@@ -158,6 +174,7 @@ def main():
         peak=dict(x=float(xi[ix]), y=float(yi[iy]), b=float(Bi[iy, ix])),
         node_error_max=float(np.max(np.abs(node_err))),
         symmetry=sym,
+        tilt=tilt,
         grid_step=[DX, DZ],
         y_crop=f"common x range of all lines: {len(x)} of "
                f"{min(len(d['x']) for d in lines)}..{max(len(d['x']) for d in lines)} samples per line",
@@ -177,6 +194,10 @@ def main():
     print("sym  : |B(y)| vs |B(-y)| mean |diff| (mT)")
     for s in summary["symmetry"]:
         print(f"       {s['pair']:>13}  y={s['y_cm']:+.3f}  {s['mean_abs_diff']:5.2f}")
+    print("tilt : linear slope over x (mT/cm, delta over 5 cm)")
+    for d in summary["tilt"]:
+        print(f"       {d['line']:>5} y={d['y_cm']:+.3f}  {d['slope_mT_per_cm']:+.3f}  "
+              f"{d['delta_over_5cm_mT']:+.2f}")
     print(f"wrote {out}/field_fitted.csv{'' if args.no_plot else ', field_fitted.png'}, fit_summary.json")
 
 

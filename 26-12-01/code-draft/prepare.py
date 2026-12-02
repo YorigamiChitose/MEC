@@ -19,11 +19,14 @@ import hashlib
 import tomllib
 from pathlib import Path
 
+import numpy as np
+
 GAP_CM = 5.0            # 两板间距（y 方向）
 DX_CM = 0.1             # 列内 x 采样间距
 X_START_CM = -2.5       # 假定各列共享同一起点：51 点 × 0.1 cm 正好覆盖 5 cm
 MIN_POINTS = 10         # 少于此点数的列判为录入错误（col10/col11 只有 1 个值）
 UNIT = "mT"
+SYMMETRIZE = True       # 场上下对称：成对取平均，作为"原始数据微调"（见 docs/README.md）
 
 
 def read_csv(path):
@@ -52,11 +55,36 @@ def normalize(cols):
     return kept, dropped
 
 
+def symmetrize(kept):
+    """场关于 y = 0 对称 → 对称伙伴取平均（保留较短长度）。
+
+    返回 (new_kept, records)；records 记录每对微调前后的均值与差值，供文档追溯。
+    """
+    if not SYMMETRIZE or len(kept) % 2 == 0:
+        return kept, []
+    values = [list(v) for _, v in kept]
+    records = []
+    n = len(kept)
+    for i in range(n // 2):
+        j = n - 1 - i
+        m = min(len(values[i]), len(values[j]))
+        a, b = np.array(values[i][:m]), np.array(values[j][:m])
+        merged = 0.5 * (a + b)
+        records.append(dict(pair=f"col{kept[i][0]}+col{kept[j][0]}",
+                            y_cm=None, n=m,
+                            before_a=float(a.mean()), before_b=float(b.mean()),
+                            mean_abs_diff=float(np.mean(np.abs(a - b))),
+                            after=float(merged.mean())))
+        values[i], values[j] = merged.tolist(), merged.tolist()
+    new_kept = [(name, v) for (name, _), v in zip(kept, values)]
+    return new_kept, records
+
+
 def toml_array(vals):
     return "[" + ", ".join(f"{v:g}" for v in vals) + "]"
 
 
-def build_text(csv_path, body, kept, dropped, sha):
+def build_text(csv_path, body, kept, dropped, sha, sym=None):
     n = len(kept)
     y = [round(-GAP_CM / 2 + GAP_CM * i / (n - 1), 4) for i in range(n)]
     ns = [len(v) for _, v in kept]
@@ -87,6 +115,21 @@ def build_text(csv_path, body, kept, dropped, sha):
         f"n_samples = {toml_array(ns)}",
         "mirror_used = false",
         "",
+    ]
+    if sym:
+        lines += [
+            "[symmetry]",
+            'mode = "pairwise mean of lines mirrored about y = 0"',
+            'why = "the field is top-bottom symmetric; measured pairs differ by up to ~5 percent"',
+            'note = "columns below are the symmetrised values; raw CSV keeps the measured ones"',
+        ]
+        for r, yi in zip(sym, [round(-GAP_CM / 2 + GAP_CM * i / (n - 1), 4) for i in range(n // 2)]):
+            lines.append(f'pair_{r["pair"].replace("+", "_")} = '
+                         f'{{ y_cm = {yi:+.4g}, mean_abs_diff_mT = {r["mean_abs_diff"]:.3f}, '
+                         f'before = [{r["before_a"]:.3f}, {r["before_b"]:.3f}], '
+                         f'after = {r["after"]:.3f} }}')
+        lines += [""]
+    lines += [
         "[source]",
         f'file = "{csv_path.name}"',
         f'sha256 = "{sha}"',
@@ -122,9 +165,10 @@ def main():
 
     header, body, cols = read_csv(csv_path)
     kept, dropped = normalize(cols)
+    kept, sym = symmetrize(kept)
 
     out = Path(args.out) if args.out else Path(__file__).resolve().parents[1] / "raw" / "plate_gap5cm.toml"
-    out.write_text(build_text(csv_path, body, kept, dropped, sha))
+    out.write_text(build_text(csv_path, body, kept, dropped, sha, sym))
     verify(out, kept)
 
     print(f"csv    : {csv_path.name} ({len(raw)} bytes, sha256 {sha[:12]}...)")
@@ -134,6 +178,9 @@ def main():
     print(f"x      : {X_START_CM} .. {X_START_CM + DX_CM * max(len(v) for _, v in kept)} cm, step {DX_CM}")
     for d in dropped:
         print(f"dropped: {d}")
+    for r in sym:
+        print(f"sym    : {r['pair']:<14} before {r['before_a']:6.2f} / {r['before_b']:6.2f} "
+              f"(mean |diff| {r['mean_abs_diff']:4.2f}) -> {r['after']:6.2f}")
     print(f"wrote  : {out} (verified by re-reading)")
 
 
