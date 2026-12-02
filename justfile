@@ -26,7 +26,7 @@ run target *args:
     set -euo pipefail
     shopt -s nullglob
     if [[ "{{target}}" == "all" ]]; then
-        dirs=([0-9][0-9]-[0-9][0-9]-[0-9][0-9])
+        dirs=([0-9][0-9]-[0-9][0-9]-[0-9][0-9]*)
         [[ ${#dirs[@]} -gt 0 ]] || { echo "no experiment directory" >&2; exit 1; }
         for d in "${dirs[@]}"; do
             echo "== run $d"
@@ -47,7 +47,7 @@ clean-all:
     #!/usr/bin/env bash
     set -euo pipefail
     shopt -s nullglob
-    for d in [0-9][0-9]-[0-9][0-9]-[0-9][0-9]; do
+    for d in [0-9][0-9]-[0-9][0-9]-[0-9][0-9]*; do
         echo "== clean $d"
         just -f "$d/justfile" clean
     done
