@@ -18,6 +18,8 @@
 !/flake.lock
 !/.envrc
 !/justfile
+!/pyproject.toml
+!/uv.lock
 
 # 本地环境缓存（direnv / nix-direnv 在仓库根生成）
 /.direnv/

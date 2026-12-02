@@ -1,0 +1,14 @@
+[project]
+name = "mec"
+version = "0.1.0"
+description = "Shared python environment for all MEC experiments"
+requires-python = ">=3.13"
+dependencies = [
+    "numpy",
+    "scipy",
+    "matplotlib",
+]
+
+[tool.uv]
+# 全项目共用一个虚拟环境：仓库根的 .venv/，由 `just sync` 维护
+package = false

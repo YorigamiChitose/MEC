@@ -22,8 +22,6 @@
             # 禁止 uv 自行下载解释器，统一使用 devShell 里的 nix python
             UV_PYTHON_DOWNLOADS = "never";
             UV_PYTHON = "${pkgs.python313}/bin/python3.13";
-            # 依赖只走 uv 缓存，不在仓库里留 venv 之外的东西
-            UV_PROJECT_ENVIRONMENT = ".venv";
             PYTHONDONTWRITEBYTECODE = "1";
             # 让 PyPI 的 manylinux wheel（numpy/scipy/matplotlib）能找到
             # NixOS 上不在默认路径的系统库
@@ -42,7 +40,7 @@
               fish) just --completions fish | source ;;
             esac
             echo "MEC devshell | $(python3 --version) | uv $(uv --version)"
-            echo "日常: cd <yy-mm-dd>/code-draft && just sync && just run --plot"
+            echo "日常: just sync（任意位置，共享根 .venv）| cd <yy-mm-dd>/code-draft && just run --plot"
           '';
         };
       });
