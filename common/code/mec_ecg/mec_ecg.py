@@ -1,20 +1,25 @@
-"""UF-MEC 前臂血流实验：最简处理流程。
+"""UF-MEC 前臂血流实验：原始记录 → 可分析片段的完整处理。
 
-压缩自原始分析脚本（analysis15/a21、a32，analysis21/b18-b21），只保留主链：
+压缩自原始分析脚本（analysis15/a20、a21、a32，analysis21/b13、b18-b21），两步走：
 
-    去尖峰 → 去 fs/5 伪影 → 滑动平均 + 低通 → 多谐波定基频
-    → 折叠/互相关集成 → 指标与两张图
+1. **预处理（本文件 `build_segments`）**：把一天的 `raw/recNN.mat` 整理成"可分析片段"
+   - 剔除导出 bug 的坏文件（内容为 1..750 序号斜坡）
+   - 按采集时间分场次：间隔 > MAX_GAP_S 视为断开，另起片段
+   - 场次内用"同索引逐点吻合率（±1 count）"做相似度聚类：同一段数据的重复保存
+     取平均（降噪），得到单个代表窗口
+   - 相邻代表窗口若存在**可验证的重叠**（整数位移下吻合率 ≥ OVERLAP_MATCH）
+     则去重后拼接成更长的片段
+2. **分析（`run_day`）**：对每个片段做 去尖峰 → 去 fs/5 伪影 → MA5 + 低通
+   → 多谐波定基频 → 折叠/互相关集成 → 指标与图
 
-数据：每份 .mat 含变量 p，1×750 uint8（8-bit ADC 码，非 µV），无时间戳；
-采样率按心动周期反推为 FS ≈ 75 Hz。
-
-基频用"同阶数多谐波拟合"判定（而非 DFT 主峰）：21 号的二次谐波与基频能量相当，
-直接取 DFT 主峰会误判成半周期（见 docs/README.md）。
+数据：每份记录含变量 `p`，1×750 uint8（8-bit ADC 码，非 µV），无时间戳；
+采样率按心动周期反推为 FS ≈ 75 Hz。原始文件名与采集时间见 `docs/manifest.csv`。
 """
 
 from __future__ import annotations
 
 import csv
+import datetime as dt
 import glob
 import json
 from pathlib import Path
@@ -31,14 +36,35 @@ FS = 75.0                  # Hz，由心动周期反推
 NPTS = 160                 # 折叠/集成的相位分辨率
 NQ = 5                     # fs/5 伪影周期（采样点）
 P_RANGE = (50.0, 100.0)    # 基频搜索范围（采样点）；上限排除 >90 bpm 的机械干扰
-PEAK_DIST = 55             # 心搏起点最小间隔（采样点），沿用原始脚本
+PEAK_DIST = 55             # 心搏起点最小间隔（采样点）
 PEAK_MIN, PEAK_MAX = 55, 110   # 相邻搏动间隔的合理范围（≈41–82 bpm @ fs 75 Hz）
 NBEAT = 5                  # 展示用连续搏动数
 
+MAX_GAP_S = 10.0           # 记录间隔超过它 → 认为采集断开，另起片段（= 窗口长度 / fs）
+SIM_TOL = 1                # 重叠判定容差（ADC count）
+SIG_CORR = 0.95            # 去噪后波形相关 ≥ 该值 → 视为同一段数据的重复保存
+OVERLAP_MATCH = 0.95       # 重叠拼接要求的吻合率
+OVERLAP_MIN = 100          # 最少重叠采样点
 
-# ---------------------------------------------------------------- 预处理
-def load(path):
-    return sio.loadmat(str(path))["p"].ravel().astype(float)
+
+# ================================================================ 1. 预处理
+def load_records(day):
+    """按文件名顺序读入一天的全部记录，并读 manifest 里的采集时间。"""
+    day = Path(day)
+    times = {}
+    manifest = day / "docs" / "manifest.csv"
+    if manifest.exists():
+        with open(manifest, newline="") as fh:
+            for row in csv.DictReader(fh):
+                times[row["rec"]] = dt.datetime.fromisoformat(row["captured_at"])
+
+    recs = []
+    for path in sorted(glob.glob(str(day / "raw" / "*.mat"))):
+        name = Path(path).name
+        x = sio.loadmat(path)["p"].ravel().astype(float)
+        recs.append(dict(rec=name, x=x, valid=not is_ramp(x),
+                         t=times.get(name), session=None, segment=None, action=""))
+    return recs
 
 
 def is_ramp(x):
@@ -46,6 +72,101 @@ def is_ramp(x):
     return bool(np.all(np.diff(x) == 1))
 
 
+def signal_corr(a, b):
+    """去噪后波形的相关系数（去 DC / 伪影 / 漂移后再比，避免被 ADC 噪声与基线主导）。"""
+    za, zb = proc(a)[0], proc(b)[0]
+    if za.std() < 1e-9 or zb.std() < 1e-9:
+        return 0.0
+    return float(np.corrcoef(za, zb)[0, 1])
+
+
+def overlap_shift(a, b, tol=SIM_TOL, min_ov=OVERLAP_MIN):
+    """找 b 相对 a 的整数位移 d（b[0] 对齐 a[d]），使重叠区吻合率最大。"""
+    best_d, best_f = 0, 0.0
+    for d in range(0, len(a) - min_ov + 1):
+        lo, hi = d, min(len(a), d + len(b))
+        seg_a, seg_b = a[lo:hi], b[lo - d:hi - d]
+        if len(seg_a) < min_ov:
+            break
+        f = float(np.mean(np.abs(seg_a - seg_b) <= tol))
+        if f > best_f:
+            best_d, best_f = d, f
+    return best_d, best_f
+
+
+def cluster_indices(vectors, threshold=SIG_CORR):
+    """按时间顺序聚类：与已有簇成员的波形相关均值 ≥ 阈值 → 视为重复保存并入。"""
+    clusters = []
+    for i, v in enumerate(vectors):
+        for cl in clusters:
+            if np.mean([signal_corr(vectors[j], v) for j in cl]) >= threshold:
+                cl.append(i)
+                break
+        else:
+            clusters.append([i])
+    return clusters
+
+
+def build_segments(recs):
+    """原始记录 → 可分析片段。返回 (segments, records_report)。"""
+    valid = [r for r in recs if r["valid"]]
+    for r in recs:
+        if not r["valid"]:
+            r["action"] = "dropped: ramp bug"
+
+    # --- 分场次：间隔过大视为断开
+    sessions, cur = [], []
+    for r in valid:
+        if cur and r["t"] and cur[-1]["t"] and (r["t"] - cur[-1]["t"]).total_seconds() > MAX_GAP_S:
+            sessions.append(cur)
+            cur = []
+        cur.append(r)
+    if cur:
+        sessions.append(cur)
+
+    segments = []
+    for si, sess in enumerate(sessions, 1):
+        for r in sess:
+            r["session"] = si
+        # --- 场次内去重：相似记录取平均
+        clusters = cluster_indices([r["x"] for r in sess])
+        members = []
+        for cl in clusters:
+            xs = np.array([sess[i]["x"] for i in cl])
+            members.append(dict(x=xs.mean(axis=0), recs=[sess[i] for i in cl],
+                                session=si))
+        # --- 相邻代表窗口若可验证重叠则拼接
+        for m in members:
+            prev = segments[-1] if segments else None
+            if prev and prev["session"] == si:
+                d, f = overlap_shift(prev["x"], m["x"])
+                if f >= OVERLAP_MATCH:
+                    ov = len(prev["x"]) - d
+                    tail = m["x"][ov:]
+                    prev["x"] = np.concatenate([prev["x"][:d], 0.5 * (prev["x"][d:] + m["x"][:ov]), tail])
+                    prev["recs"] += m["recs"]
+                    prev["joins"].append(dict(overlap=ov, match=round(f, 3)))
+                    for r in m["recs"]:
+                        r["action"] = "stitched"
+                        r["segment"] = prev["id"] if "id" in prev else None
+                    continue
+            m.update(id=len(segments) + 1, joins=[])
+            segments.append(m)
+            for r in m["recs"]:
+                r["action"] = "single" if len(m["recs"]) == 1 else f"averaged x{len(m['recs'])}"
+                r["segment"] = m["id"]
+
+    # 统一给 record 报告补上 segment id
+    for s in segments:
+        for r in s["recs"]:
+            r["segment"] = s["id"]
+    for r in recs:
+        if r["segment"] is None:
+            r["segment"] = 0
+    return segments, recs
+
+
+# ================================================================ 2. 信号处理
 def despike(x, k=12.0):
     """medfilt5 + MAD 阈值去除单点离群。"""
     m = signal.medfilt(x, 5)
@@ -75,7 +196,6 @@ def proc(x):
     return signal.filtfilt(b, a, z), bad, pat
 
 
-# ---------------------------------------------------------------- 周期
 def harmonic_r2(y, p, nharm=3):
     """用 1..nharm 阶谐波拟合，返回解释方差比例（阶数固定，比较才公平）。"""
     t = np.arange(len(y))
@@ -83,12 +203,10 @@ def harmonic_r2(y, p, nharm=3):
     z = z - z.mean()
     basis = np.column_stack([np.exp(2j * np.pi * k * t / p) for k in range(1, nharm + 1)])
     coef, *_ = np.linalg.lstsq(basis, z, rcond=None)
-    fit = (basis @ coef).real
-    return float(1 - np.var(z - fit) / np.var(z))
+    return float(1 - np.var(z - (basis @ coef).real) / np.var(z))
 
 
 def fundamental_period(y, prange=P_RANGE):
-    """多谐波拟合扫描，返回 (基频周期, 解释方差)。"""
     ps = np.arange(prange[0], prange[1], 0.02)
     ev = np.array([harmonic_r2(y, p) for p in ps])
     k = int(np.argmax(ev))
@@ -96,14 +214,12 @@ def fundamental_period(y, prange=P_RANGE):
 
 
 def amp_at(y, p):
-    """给定周期处的 DFT 幅值（counts）。"""
     t = np.arange(len(y))
     z = y - np.polyval(np.polyfit(t, y, 1), t)
     z = z - z.mean()
     return float(abs(z @ np.exp(-2j * np.pi * t / p)) * 2 / len(z))
 
 
-# ---------------------------------------------------------------- 折叠与集成
 def resample_segment(seg, npts=NPTS):
     return np.interp(np.linspace(0, 1, npts), np.linspace(0, 1, len(seg)), seg)
 
@@ -136,7 +252,6 @@ def ensemble(segs, npts=NPTS):
 
 
 def fold(z, p, npts=NPTS):
-    """按固定周期折叠（不互相关对齐），返回指标与模板。"""
     pairs = onset_pairs(z)
     if len(pairs) < 3:
         return None
@@ -149,7 +264,6 @@ def fold(z, p, npts=NPTS):
 
 
 def best_run(r, n=NBEAT):
-    """相关序列滑窗，返回 (最优窗口下标, 该窗口平均相关)。"""
     if len(r) < n:
         return None, float("nan")
     scores = [float(np.mean(r[i:i + n])) for i in range(len(r) - n + 1)]
@@ -157,16 +271,17 @@ def best_run(r, n=NBEAT):
     return np.arange(i, i + n), scores[i]
 
 
-# ---------------------------------------------------------------- 指标
-def file_metrics(path):
-    x = load(path)
-    rec = dict(file=Path(path).name, valid=not is_ramp(x))
-    if not rec["valid"]:
-        return rec
+# ================================================================ 3. 指标与图
+def segment_metrics(seg):
+    x = seg["x"]
     z, bad, pat = proc(x)
     p, r2 = fundamental_period(z)
     f = fold(z, p)
-    rec.update(std=float(x.std()), art_p2p=float(np.ptp(pat)), art_std=float(pat.std()),
+    rec = dict(segment=f"seg{seg['id']:02d}", n_samples=len(x),
+               duration_s=round(len(x) / FS, 2),
+               kind=f"average x{len(seg['recs'])}" if len(seg["recs"]) > 1 else "single",
+               sources=";".join(r["rec"] for r in seg["recs"]),
+               std=float(x.std()), art_p2p=float(np.ptp(pat)), art_std=float(pat.std()),
                spikes=float(np.mean(bad) * 100),
                clip=float(np.mean((x <= 0) | (x >= 255)) * 100),
                p=p, r2=r2, amp_f0=amp_at(z, p))
@@ -175,13 +290,10 @@ def file_metrics(path):
     return rec
 
 
-def pick_segment(files):
-    """在全部有效文件里挑最稳的 NBEAT 个连续搏动（互相关对齐后的相关最大）。"""
+def pick_segment(segments):
     best = None
-    for path in files:
-        x = load(path)
-        if is_ramp(x):
-            continue
+    for seg in segments:
+        x = seg["x"]
         z, _, _ = proc(x)
         p, _ = fundamental_period(z)
         pairs = onset_pairs(z)
@@ -192,7 +304,7 @@ def pick_segment(files):
         if idx is None or np.isnan(score):
             continue
         if best is None or score > best["score"]:
-            best = dict(file=path, x=x, z=z, p=p, pairs=pairs, M=M, tm=tm, sd=sd,
+            best = dict(seg=seg, x=x, z=z, p=p, pairs=pairs, M=M, tm=tm, sd=sd,
                         r=r, sel=idx, score=score,
                         s=pairs[idx[0]][0], e=pairs[idx[-1]][1],
                         p2p=float(np.ptp(tm)),
@@ -200,10 +312,11 @@ def pick_segment(files):
     return best
 
 
-# ---------------------------------------------------------------- 出图
 def plot_overview(day, best, out):
     x, z = best["x"], best["z"]
     S, E = best["s"], best["e"]
+    name = f"seg{best['seg']['id']:02d} ({Path(best['seg']['recs'][0]['rec']).stem}, " \
+           f"{len(best['seg']['recs'])} rec)"
     ph = np.linspace(0, 100, NPTS)
     t = (np.arange(len(x)) - len(x) / 2) / FS
 
@@ -216,13 +329,13 @@ def plot_overview(day, best, out):
     ax.axvspan((S - len(x) / 2) / FS, (E - len(x) / 2) / FS, color="#3182ce", alpha=0.15)
     ax.set_xlabel(f"time / s (fs = {FS:.0f} Hz assumed)")
     ax.set_ylabel("counts")
-    ax.set_title(f"(a) {Path(best['file']).stem}: 750 samples, selected beats shaded")
+    ax.set_title(f"(a) {name}: {len(x)} samples, selected beats shaded")
     ax.legend(fontsize=8, loc="lower right")
     ax.grid(alpha=0.3)
 
     ax = fig.add_subplot(gs[0, 2])
-    k0 = 60
-    ax.plot(np.arange(k0, k0 + 45), x[k0:k0 + 45], "o-", ms=3, lw=1, color="0.3")
+    k0, k1 = 60, 105
+    ax.plot(np.arange(k0, k1), x[k0:k1], "o-", ms=3, lw=1, color="0.3")
     for m in range(NQ):
         ax.axvline(k0 + m, color="#3182ce", lw=0.5, alpha=0.4)
     ax.set_title(f"(b) raw zoom: additive artifact with\nperiod exactly {NQ} samples (= fs/{NQ})",
@@ -255,7 +368,7 @@ def plot_overview(day, best, out):
                  f"p2p = {best['p2p']:.1f}, SNR = {best['snr']:.2f}", fontsize=9)
     ax.grid(alpha=0.3)
 
-    fig.suptitle(f"{day.name} UF-MEC: best segment ({Path(best['file']).stem})", fontsize=13)
+    fig.suptitle(f"{day.name} UF-MEC: best segment", fontsize=13)
     fig.savefig(out / "overview.png", dpi=300, bbox_inches="tight")
     plt.close(fig)
 
@@ -277,7 +390,7 @@ def plot_spectrum(day, best, out):
     ax.set_xlim(0.3, 10)
     ax.set_xlabel("frequency / Hz")
     ax.set_ylabel("amplitude / counts")
-    ax.set_title(f"{day.name} spectrum ({Path(best['file']).stem}): "
+    ax.set_title(f"{day.name} spectrum (seg{best['seg']['id']:02d}): "
                  f"f0 = {f0:.2f} Hz = {60 * f0:.0f} bpm")
     ax.grid(alpha=0.3)
     fig.tight_layout()
@@ -285,21 +398,44 @@ def plot_spectrum(day, best, out):
     plt.close(fig)
 
 
-# ---------------------------------------------------------------- 入口
+# ================================================================ 4. 入口
 def run_day(day):
-    """一天数据：raw/*.mat → output/ 下的指标、报表与两张图。"""
+    """raw/recNN.mat → 可分析片段（output/segNN.mat）+ 指标 + 报表 + 两张图。"""
     day = Path(day)
     out = day / "code-draft" / "output"
     out.mkdir(parents=True, exist_ok=True)
-    files = sorted(glob.glob(str(day / "raw" / "*.mat")))
-    if not files:
+
+    recs = load_records(day)
+    if not recs:
         raise SystemExit(f"no .mat in {day / 'raw'}")
+    segments, recs = build_segments(recs)
 
-    rows = [file_metrics(f) for f in files]
-    valid = [r for r in rows if r["valid"]]
+    # --- 片段落盘
+    for s in segments:
+        sio.savemat(out / f"seg{s['id']:02d}.mat",
+                    dict(p=s["x"].reshape(1, -1), fs=FS, kind=f"{len(s['recs'])} rec",
+                         sources=";".join(r["rec"] for r in s["recs"])))
+    with open(out / "segments.csv", "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["segment", "n_samples", "duration_s", "n_records", "kind",
+                    "sources", "joins"])
+        for s in segments:
+            w.writerow([f"seg{s['id']:02d}", len(s["x"]), f"{len(s['x']) / FS:.2f}",
+                        len(s["recs"]),
+                        "single" if len(s["recs"]) == 1 else f"average x{len(s['recs'])}",
+                        ";".join(r["rec"] for r in s["recs"]),
+                        ";".join(f"d={j['overlap']}@{j['match']}" for j in s["joins"])])
+    with open(out / "records.csv", "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["rec", "captured_at", "session", "segment", "action"])
+        for r in recs:
+            w.writerow([r["rec"], r["t"].isoformat() if r["t"] else "", r["session"] or "",
+                        f"seg{r['segment']:02d}" if r["segment"] else "", r["action"]])
 
-    cols = ["file", "valid", "std", "art_p2p", "art_std", "spikes", "clip",
-            "p", "r2", "amp_f0", "beats", "r", "p2p", "snr"]
+    # --- 指标
+    rows = [segment_metrics(s) for s in segments]
+    cols = ["segment", "n_samples", "duration_s", "kind", "sources", "std", "art_p2p",
+            "art_std", "spikes", "clip", "p", "r2", "amp_f0", "beats", "r", "p2p", "snr"]
     with open(out / "metrics.csv", "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=cols, extrasaction="ignore")
         w.writeheader()
@@ -307,10 +443,16 @@ def run_day(day):
             w.writerow({k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items()})
 
     def med(key):
-        return float(np.median([r[key] for r in valid if key in r]))
+        return float(np.median([r[key] for r in rows if key in r]))
 
-    P = np.array([r["p"] for r in valid])
-    summary = dict(day=day.name, fs=FS, n_files=len(files), n_valid=len(valid),
+    P = np.array([r["p"] for r in rows if "p" in r])
+    summary = dict(day=day.name, fs=FS,
+                   n_records=len(recs), n_valid=sum(r["valid"] for r in recs),
+                   n_segments=len(segments),
+                   n_sessions=len({r["session"] for r in recs if r["session"]}),
+                   n_averaged=sum(1 for s in segments if len(s["recs"]) > 1),
+                   n_stitched=sum(1 for s in segments if s["joins"]),
+                   total_duration_s=round(sum(len(s["x"]) for s in segments) / FS, 1),
                    std=med("std"), art_p2p=med("art_p2p"), art_std=med("art_std"),
                    spikes=med("spikes"), clip=med("clip"),
                    p_med=float(np.median(P)), p_iqr=float(np.subtract(*np.percentile(P, [75, 25]))),
@@ -318,10 +460,11 @@ def run_day(day):
                    amp_f0=med("amp_f0"), r2=med("r2"),
                    r=med("r"), p2p=med("p2p"), snr=med("snr"))
 
-    best = pick_segment(files)
+    best = pick_segment(segments)
     if best is None:
         raise SystemExit("no valid segment found")
-    summary.update(best_file=Path(best["file"]).name,
+    summary.update(best_segment=f"seg{best['seg']['id']:02d}",
+                   best_sources=";".join(r["rec"] for r in best["seg"]["recs"]),
                    best_span=[int(best["s"]), int(best["e"])],
                    best_r=float(best["score"]), best_p2p=float(best["p2p"]),
                    best_snr=float(best["snr"]))
@@ -336,14 +479,16 @@ def run_day(day):
     plot_overview(day, best, out)
     plot_spectrum(day, best, out)
 
-    print(f"[{day.name}] files={len(files)} valid={len(valid)} | "
-          f"p={summary['p_med']:.2f} pts (IQR {summary['p_iqr']:.2f}, "
-          f"R2 {summary['r2'] * 100:.0f}%) | f0={FS / summary['p_med']:.2f} Hz "
-          f"= {60 * FS / summary['p_med']:.0f} bpm")
-    print(f"  art(fs/{NQ}) p2p={summary['art_p2p']:.1f} counts | fold: r={summary['r']:.2f} "
-          f"p2p={summary['p2p']:.1f} SNR={summary['snr']:.2f}")
-    print(f"  best: {summary['best_file']} samples {best['s']}-{best['e']} "
-          f"({len(best['sel'])} beats, r={summary['best_r']:.2f}, "
-          f"p2p={summary['best_p2p']:.1f}, SNR={summary['best_snr']:.2f})")
-    print(f"  wrote {out}/metrics.csv metrics.json best_segment.csv overview.png spectrum.png")
+    print(f"[{day.name}] recs={len(recs)} (valid {summary['n_valid']}) "
+          f"→ sessions={summary['n_sessions']} segments={summary['n_segments']} "
+          f"(averaged {summary['n_averaged']}, stitched {summary['n_stitched']}), "
+          f"{summary['total_duration_s']:.0f} s total")
+    print(f"  p={summary['p_med']:.2f} pts (IQR {summary['p_iqr']:.2f}, R2 {summary['r2'] * 100:.0f}%)"
+          f" | f0={FS / summary['p_med']:.2f} Hz = {60 * FS / summary['p_med']:.0f} bpm"
+          f" | art p2p={summary['art_p2p']:.1f}")
+    print(f"  best {summary['best_segment']} (span {best['s']}-{best['e']}, "
+          f"{len(best['sel'])} beats): r={summary['best_r']:.2f}, "
+          f"p2p={summary['best_p2p']:.1f}, SNR={summary['best_snr']:.2f}")
+    print(f"  wrote {out}/segNN.mat segments.csv records.csv metrics.csv metrics.json "
+          f"best_segment.csv overview.png spectrum.png")
     return summary
