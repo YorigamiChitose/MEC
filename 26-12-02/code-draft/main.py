@@ -88,15 +88,17 @@ def main():
     ap.add_argument("--data", default="../raw/raw_data.toml", help="原始数据 TOML 路径")
     ap.add_argument("--dx", type=float, default=0.1, help="x 采样间距 (cm)")
     ap.add_argument("--dz", type=float, default=0.1, help="z 采样间距 (cm)")
-    ap.add_argument("--csv", default="output/field_fitted.csv", help="输出 CSV 路径")
+    ap.add_argument("--out", default=None, help="输出目录（默认本目录；analysis 实验用它指到 ref/）")
+    ap.add_argument("--csv", default="output/field_fitted.csv", help="输出 CSV 路径（相对输出目录）")
     ap.add_argument("--plot", action="store_true", help="输出分布图 PNG")
-    ap.add_argument("--png", default="output/field_fitted.png", help="分布图 PNG 路径")
+    ap.add_argument("--png", default="output/field_fitted.png", help="分布图 PNG 路径（相对输出目录）")
     args = ap.parse_args()
 
     here = os.path.dirname(os.path.abspath(__file__))
+    outdir = os.path.abspath(args.out) if args.out else here
 
-    def resolve(p):
-        return p if os.path.isabs(p) else os.path.join(here, p)
+    def resolve(p, base=None):
+        return p if os.path.isabs(p) else os.path.join(base or here, p)
 
     data_path = resolve(args.data)
     cfg = load_raw(data_path)
@@ -104,7 +106,7 @@ def main():
     x, z, B = build_full_grid(cfg)
     xi, zi, Bi = fit_field(x, z, B, args.dx, args.dz)
 
-    csv_path = resolve(args.csv)
+    csv_path = resolve(args.csv, outdir)
     os.makedirs(os.path.dirname(csv_path), exist_ok=True)
     write_csv(xi, zi, Bi, csv_path)
 
@@ -117,7 +119,7 @@ def main():
     print(f"[OK] 已写 CSV: {csv_path}")
 
     if args.plot:
-        png_path = resolve(args.png)
+        png_path = resolve(args.png, outdir)
         os.makedirs(os.path.dirname(png_path), exist_ok=True)
         plot_field(xi, zi, Bi, cfg, png_path)
         print(f"[OK] 已写分布图: {png_path}")
