@@ -76,7 +76,7 @@ just sync                     # 同步唯一虚拟环境（根 .venv）
 just run 26-12-02 --plot      # 运行某次实验（参数透传给该实验的 main.py）
 just run all                  # 依次运行所有实验
 just clean 26-12-02           # 清理某次实验的生成物
-just clean-all                # 清理所有实验生成物 + 顶层缓存
+just clean-all                # 清理所有实验生成物 + results/、common/figures/、顶层缓存
 ```
 
 分工：顶层 `run` / `clean` 只做转发，真正的执行逻辑写在 `YY-MM-DD/justfile` 的 `run` / `clean` 里；
@@ -162,7 +162,7 @@ Refs: 26-12-02
 ### 5.3 入库范围与禁忌
 
 - 入库：源码 / 脚本 / 配置 / 文本 / Markdown + `raw/` 原始数据。
-- 不入库：`output/`、`results/`、`common/figures/`、`.venv/`、缓存、日志、模型权重、>10MB 中间二进制。
+- 不入库：`output/`、`results/`、`common/figures/`、`.venv/`、缓存、日志、模型权重、>10MB 中间二进制。以上均为可安全再生成内容，`just clean-all` 会整目录清掉，由代码重新生成。
 - 单文件 >10MB：先询问用户，优先 git-lfs，或放仓库外并在 `docs/README.md` 记录来源 + sha256。
 - 禁止 `git add -A` / `git add .` 盲提交，用显式路径。
 - 禁止 `push --force`、禁止改写已推送历史；`git init` 之外的仓库级操作（删分支、`reset --hard`、`clean -fd`）需用户同意。
@@ -213,6 +213,7 @@ just run <yy-mm-dd>       # 参数透传给该实验的 main.py
 | 26-12-02 | just 简化为"当前目录"模型：recipe 不再收路径参数，入口脚本固定 `main.py`，devShell 注册 recipe 补全 | 用户 |
 | 26-12-02 | 虚拟环境改为全项目共用：根 `pyproject.toml` + `uv.lock` + `.venv/`，日期目录内不再有环境文件 | 用户 |
 | 26-12-02 | just 改为顶层入口 + 日期子 justfile：顶层仅 default/new/sync/run/clean/clean-all，`run` 必须带参数（日期或 `all`），实际执行由 `<date>/justfile` 决定 | 用户 |
+| 26-12-02 | `clean-all` 纳入顶层 `results/` 与 `common/figures/`（二者均视为可安全再生成） | 用户 |
 
 ## 9. 已知陷阱（实际踩过）
 

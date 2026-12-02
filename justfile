@@ -42,7 +42,7 @@ clean target:
     @[[ -f {{target}}/justfile ]] || { echo "no such experiment: {{target}}" >&2; exit 1; }
     @just -f {{target}}/justfile clean
 
-# 清理全部实验的生成物 + 顶层缓存（不动 .venv/.direnv/results/common/figures）
+# 清理全部实验的生成物 + 顶层生成物与缓存（results/、common/figures/ 也可安全再生成）
 clean-all:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -51,6 +51,6 @@ clean-all:
         echo "== clean $d"
         just -f "$d/justfile" clean
     done
-    rm -rf __pycache__ .ruff_cache .pytest_cache
+    rm -rf __pycache__ .ruff_cache .pytest_cache results common/figures
     find . -name '*.pyc' -not -path './.venv/*' -not -path './.direnv/*' -delete
-    echo "cleaned top-level caches"
+    echo "cleaned top-level artifacts and caches"
