@@ -15,16 +15,16 @@ MEC/
 ├── flake.lock                ✅ 锁定的 nixpkgs
 ├── .envrc                    ✅ direnv 钩子：use flake
 ├── justfile                  ✅ 统一任务入口：建骨架 / 同步 / 跑脚本 / 体检 / 清理
+├── pyproject.toml            ✅ 全项目唯一依赖清单
+├── uv.lock                   ✅ 锁定版本
+├── .venv/                    ❌ 全项目共用的虚拟环境，`just sync` 维护
 │
 ├── YY-MM-DD/                 ✅ 每次实验一个，如 26-12-02；内部由自己的 .gitignore 全权管理
 │   ├── .gitignore            ✅ 日期白名单（唯一真源，§5.1）
 │   ├── raw/                  ✅ 原始数据：只读、全量入库
-│   ├── code-draft/           ✅ 初步代码
-│   │   ├── output/           ❌ 生成物，代码运行时创建
-│   │   └── .venv/            ❌ uv 环境
-│   ├── code-final/           ✅ 最终代码（run.sh / Makefile + pyproject.toml + uv.lock）
-│   │   ├── output/           ❌ 生成物
-│   │   └── .venv/            ❌ uv 环境
+│   ├── code-draft/           ✅ 初步代码（入口 main.py）
+│   │   └── output/           ❌ 生成物，代码运行时创建
+│   ├── code-final/           ✅ 最终代码（入口 main.py）
 │   └── docs/                 ✅ 文档，README.md 必备
 │
 ├── common/                   ✅ 跨实验通用资产，一律按子目录分组
@@ -70,11 +70,11 @@ MEC/
 ```bash
 just new                      # 建今天的 YY-MM-DD/（ignore、output、raw 只读）
 just new 26-12-05             # 指定日期
+just sync                     # 同步共享环境（任意位置执行，装到根 .venv）
 cd 26-12-02/code-draft
-just sync                     # 当前目录 uv sync
 just run --plot               # 当前目录跑 main.py，参数透传
-just clean                    # 删当前目录 output/、.venv/、__pycache__/
-just audit                    # 提交前体检（在仓库任意位置）
+just clean                    # 删当前目录 output/ 与缓存
+just audit                    # 提交前体检（任意位置）
 ```
 
 `just` 的 recipe **只认当前目录**，不接收路径参数：先进代码目录再执行。
@@ -83,7 +83,7 @@ just audit                    # 提交前体检（在仓库任意位置）
 1. 原始数据放 `raw/`，只读；来源、sha256、获取时间写入 `docs/README.md`。
 2. 交付的压缩包：解压后按内容分类归位，**删除前**先征得用户确认并在 `docs/README.md` 记录原包 sha256。
 3. 初步代码放 `code-draft/`，生成物写 `code-draft/output/`。
-4. 定型后**复制**到 `code-final/`（不就地改写），补 `run.sh`（或 `Makefile`）与 `pyproject.toml` + `uv.lock`，生成物写 `code-final/output/`。
+4. 定型后**复制**到 `code-final/`（不就地改写），入口脚本仍叫 `main.py`（依赖统一在仓库根，目录内不放 `pyproject.toml`），生成物写 `code-final/output/`。
 5. `docs/README.md` 按 §7 写全，含参数、复现命令、结论。
 6. `INDEX.md` 追加一行（日期目录 / 主题 / 状态 / 顶层结果 / 备注），状态取 `待整理` `初步` `已完成` `已中止` 之一。
 7. 属于「最外层认可结果」的产物放 `results/<yy-mm-dd>_<slug>/`，并保证代码可重新生成。
@@ -106,8 +106,9 @@ just audit                    # 提交前体检（在仓库任意位置）
 
 - 唯一环境入口是仓库根 `flake.nix`：提供 `python3.13` + `uv` + `just` + `git`，并用 `LD_LIBRARY_PATH` 注入 `stdenv.cc.cc.lib`、`zlib`、`freetype`，让 PyPI manylinux wheel 能在 NixOS 上加载。`flake.lock` 必须入库。
 - 进入环境：`nix develop`，或启用 direnv 后 `direnv allow` 一次，之后 `cd` 进仓库自动进入。**不在 devShell 里直接 `uv run` 会因缺系统库报错**。
-- 依赖用 uv 管理：每个代码目录一份 `pyproject.toml`，`uv lock` 生成 `uv.lock`（必须入库），`uv sync` 生成 `.venv`（不入库）。
-- 运行：在代码目录里 `just sync` 然后 `just run [args...]`（内部 `uv run python main.py`）；一次性代码用 `just py '<code>'`。`uv.lock` 变更即依赖变更，单独提交。
+- **全项目共用一个虚拟环境**：依赖清单只有仓库根 `pyproject.toml`，锁文件 `uv.lock`（必须入库），环境是根 `.venv/`（不入库）。日期目录、代码目录**不得**再出现第二份 `pyproject.toml` / `uv.lock` / `.venv`——否则 uv 会选错环境。
+- 依赖变更流程：改根 `pyproject.toml` → `just sync`（自动 `uv lock`）→ `uv.lock` 的改动单独提交。
+- 运行：`just sync` 一次即可（任何目录），之后在代码目录 `just run [args...]`（内部 `uv run --project <repo> python main.py`）；一次性代码用 `just py '<code>'`。
 - 禁止 `pip install` 到全局环境、禁止手工 `python -m venv`、禁止依赖未记录的全局状态。
 - 禁止绕过 `just` 在终端里手敲 `uv run` / `mkdir` / `chmod` 组合；新需求就加一条 recipe。
 
@@ -186,11 +187,11 @@ Refs: 26-12-02
 ## 方法
 ## 参数与环境
 - 参数表（含随机种子）：
-- 环境：`nix develop`（仓库根 `flake.nix`）+ uv，依赖见 `../code-final/uv.lock`
+- 环境：`nix develop`（仓库根 `flake.nix`）+ uv，依赖见仓库根 `uv.lock`
 ## 复现
 ```bash
+just sync                       # 共享环境，任意位置执行
 cd <yy-mm-dd>/code-final
-just sync
 just run --out output/
 ```
 ## 结果
@@ -208,6 +209,7 @@ just run --out output/
 | 26-12-02 | 梳理：目录树合并入库标记并删去重复表格，ignore 规则不再在文档中复写，环境/产物拆分小节，合并流水账式变更记录，新增 §9 已知陷阱 | 用户 |
 | 26-12-02 | 引入 `just`（`justfile` + devShell 提供）：建骨架、同步依赖、跑 python 与传参、体检、清理统一走 recipe；禁止手敲 `uv run`/`mkdir` 组合 | 用户 |
 | 26-12-02 | just 简化为"当前目录"模型：recipe 不再收路径参数，入口脚本固定 `main.py`，devShell 注册 recipe 补全 | 用户 |
+| 26-12-02 | 虚拟环境改为全项目共用：根 `pyproject.toml` + `uv.lock` + `.venv/`，日期目录内不再有环境文件 | 用户 |
 
 ## 9. 已知陷阱（实际踩过）
 
@@ -221,4 +223,5 @@ just run --out output/
 8. **`chmod a-w` 只是本地护栏**：git 不保存普通文件的写权限，真正的保护来自"不改 raw"这条规则与提交审查。
 9. **历史代码未必合规**：`26-12-02/code-draft/fit_magnet.py` 默认输出到脚本目录、dpi=150；提升到 `code-final/` 时必须改为写 `output/`、`mkdir -p`、300 dpi，并在 docs 记录差异。
 10. **just 的每行 recipe 独立 shell**：`cd X` 写在上一行不会影响下一行（`clean` 曾因此误判目录）。需要切换目录时把 `cd` 与命令用 `&&` 写在**同一行**。
-11. **`just` 变参不做 shell 引用**：`*args` 会以空格拼接后原样塞进 shell，含空格/引号的参数会散架（`just py ... -c "a; b"` 就是这么炸的）。这类场景用固定单参数 recipe（`py` 已用 `quote()`），或把复杂逻辑写进脚本/文档，不要堆在 justfile 里。
+11. **环境只能有一份**：日期目录里残留第二份 `pyproject.toml` / `.venv` 时，`uv run` 会挑最近的 project，导致"装了的包import不到"。依赖只在根 `pyproject.toml` 增删。
+12. **`just` 变参不做 shell 引用**：`*args` 会以空格拼接后原样塞进 shell，含空格/引号的参数会散架（`just py ... -c "a; b"` 就是这么炸的）。这类场景用固定单参数 recipe（`py` 已用 `quote()`），或把复杂逻辑写进脚本/文档，不要堆在 justfile 里。

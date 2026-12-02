@@ -38,8 +38,8 @@
 ## 复现
 
 ```bash
+just sync                    # 共享环境，任意位置执行一次即可
 cd 26-12-02/code-draft
-just sync
 just run --plot
 ```
 
@@ -64,5 +64,6 @@ just run --plot
   `field_fitted.csv`、`field_fitted.png` 属生成物，改由代码重跑至 `code-draft/output/`；zip 删除。
   新增 `pyproject.toml` + `uv.lock`，用 `nix develop` + `uv` 复现；删除被取代的 `requirements.txt`。
 - 26-12-02：复现命令收敛为 `just sync` + `just run`（`justfile` 提供统一入口）。
+- 26-12-02：依赖清单上移到仓库根 `pyproject.toml` + `uv.lock`，全项目共用一个 `.venv`。
 - 26-12-02：入口脚本改名为 `main.py`（`just run` 依赖此约定）；默认输入/输出改为 `../raw/raw_data.toml`
   与 `output/`，脚本自建输出目录；出图 dpi 由 150 改为 300。
