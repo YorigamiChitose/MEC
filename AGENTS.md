@@ -54,7 +54,8 @@ MEC/
 ### 2.2 文件与目录名
 
 - 目录与文件：`snake_case` + ASCII + 无空格；同一目录内不要混用 kebab-case。
-- `raw/` 保留交付时的原始文件名，不改名（改名会丢失溯源）。
+- `raw/` 用短名 `recNN.mat`（按采集时间排序、两位序号），**原始文件名与采集时间必须写进该日期目录的
+  `docs/manifest.csv`**；否则视为丢失溯源，不允许改名。
 - 输出文件名必须带决定内容的关键参数：`bscan_B0.5T_T300K.png`。
 - 顶层结果：`results/<yy-mm-dd>_<slug>/`，一个结果集一个目录。
 
@@ -83,7 +84,8 @@ just clean-all                # 清理所有实验生成物 + results/、common/
 `just new` 会从现有日期目录复制 `.gitignore` 与 `justfile` 当模板（新建后按需改新目录的 `run`）。
 入口脚本固定命名 **`main.py`**。
 
-1. 原始数据放 `raw/`，只读；来源、sha256、获取时间写入 `docs/README.md`。
+1. 原始数据放 `raw/`（短名 `recNN.mat`），只读；原文件名与采集时间写入 `docs/manifest.csv`，
+   来源、sha256、获取时间写入 `docs/README.md`。
 2. 交付的压缩包：解压后按内容分类归位，**删除前**先征得用户确认并在 `docs/README.md` 记录原包 sha256。
 3. 初步代码放 `code-draft/`，生成物写 `code-draft/output/`。
 4. 定型后**复制**到 `code-final/`（不就地改写），入口脚本仍叫 `main.py`（依赖统一在仓库根，目录内不放 `pyproject.toml`），生成物写 `code-final/output/`。
@@ -99,6 +101,8 @@ just clean-all                # 清理所有实验生成物 + results/、common/
 
 - `output/`、`results/`、`common/figures/` 中每个文件都必须能由仓库内代码一键重跑得到；生成命令写进 `docs/README.md`「复现」，且必须是**一条 `just` 调用**。
 - 每个代码目录的入口脚本固定为 `main.py`；该实验的 `YY-MM-DD/justfile` 的 `run` 负责指出跑 `code-draft/` 还是 `code-final/`。
+- 原始记录到"可分析片段"的整理（去坏文件、分场次、去重、拼接）必须是**代码里的一个步骤**，
+  输出到 `output/`；禁止手工改名、手工拼接或手工删记录。拼接只在重叠可验证时进行（见 §9）。
 - 代码禁止硬编码绝对路径；用 `pathlib.Path(__file__).resolve().parents[n]` 定位，输出默认写到自己所属的 `output/`，并支持 `--out` 覆盖；脚本自己 `mkdir -p` 输出目录。
 - 随机性固定种子（默认 `0`）并写入文档；多组统计显式列出种子列表。
 - `output/` 内文件禁止手工编辑：要改就改代码重跑。
@@ -214,6 +218,7 @@ just run <yy-mm-dd>       # 参数透传给该实验的 main.py
 | 26-12-02 | 虚拟环境改为全项目共用：根 `pyproject.toml` + `uv.lock` + `.venv/`，日期目录内不再有环境文件 | 用户 |
 | 26-12-02 | just 改为顶层入口 + 日期子 justfile：顶层仅 default/new/sync/run/clean/clean-all，`run` 必须带参数（日期或 `all`），实际执行由 `<date>/justfile` 决定 | 用户 |
 | 26-12-02 | `clean-all` 纳入顶层 `results/` 与 `common/figures/`（二者均视为可安全再生成） | 用户 |
+| 26-12-02 | `raw/` 改为短名 `recNN.mat` + `docs/manifest.csv` 溯源；新增"原始记录 → 可分析片段"预处理步骤（去坏文件/分场次/去重/可验证拼接），禁止手工整理 | 用户 |
 
 ## 9. 已知陷阱（实际踩过）
 
@@ -228,4 +233,7 @@ just run <yy-mm-dd>       # 参数透传给该实验的 main.py
 9. **历史代码未必合规**：`26-12-02/code-draft/fit_magnet.py` 默认输出到脚本目录、dpi=150；提升到 `code-final/` 时必须改为写 `output/`、`mkdir -p`、300 dpi，并在 docs 记录差异。
 10. **just 的每行 recipe 独立 shell**：`cd X` 写在上一行不会影响下一行（`clean` 曾因此误判目录）。需要切换目录时把 `cd` 与命令用 `&&` 写在**同一行**；需要真正写脚本时用 shebang 行（`run` / `clean-all` 就是这么写的）。
 11. **环境只能有一份**：日期目录里残留第二份 `pyproject.toml` / `.venv` 时，`uv run` 会挑最近的 project，导致"装了的包import不到"。依赖只在根 `pyproject.toml` 增删。
-12. **`just` 变参不做 shell 引用**：`*args` 会以空格拼接后原样塞进 shell，含空格/引号的参数会散架（`just py ... -c "a; b"` 就是这么炸的）。这类场景用固定单参数 recipe（`py` 已用 `quote()`），或把复杂逻辑写进脚本/文档，不要堆在 justfile 里。
+12. **"±1 count 同索引吻合率高"不等于重复**：ADC 噪声小、信号缓慢漂移时，非相邻记录的基线吻合率约 28 %，
+    相邻记录能到 60–88 %，但按时间推算的位移处吻合率只有 0.22–0.28。判重与拼接必须用严格判据
+    （去噪波形相关 ≥ 0.95 / 逐点吻合 ≥ 0.95），否则会把"相似"当成"同一段"。
+13. **`just` 变参不做 shell 引用**：`*args` 会以空格拼接后原样塞进 shell，含空格/引号的参数会散架（`just py ... -c "a; b"` 就是这么炸的）。这类场景用固定单参数 recipe（`py` 已用 `quote()`），或把复杂逻辑写进脚本/文档，不要堆在 justfile 里。
