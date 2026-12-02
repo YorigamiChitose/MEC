@@ -65,17 +65,20 @@ MEC/
 
 ## 3. 每次实验的流程与最小交付物
 
-建骨架、装依赖、跑脚本、清理、体检**一律用 `just`**（见 `justfile`，`just --list` 查看）：
+建骨架、装依赖、跑脚本、清理、体检**一律用 `just`**（`just --list`；补全已在 devShell 里注册）：
 
 ```bash
-just new                 # 用系统日期建 YY-MM-DD/（含 ignore、output、raw 只读）
-just new 26-12-05        # 指定日期
-just sync 26-12-02/code-draft
-just run 26-12-02/code-draft fit_magnet.py --data ../raw/raw_data.toml --plot
-just audit               # 提交前体检
+just new                      # 建今天的 YY-MM-DD/（ignore、output、raw 只读）
+just new 26-12-05             # 指定日期
+cd 26-12-02/code-draft
+just sync                     # 当前目录 uv sync
+just run --plot               # 当前目录跑 main.py，参数透传
+just clean                    # 删当前目录 output/、.venv/、__pycache__/
+just audit                    # 提交前体检（在仓库任意位置）
 ```
 
-`just new` 从现有日期目录复制 `.gitignore`（唯一真源），并 `chmod a-w` 已有的 `raw/*`。
+`just` 的 recipe **只认当前目录**，不接收路径参数：先进代码目录再执行。
+入口脚本固定命名 **`main.py`**，`just run` 依赖它。`just new` 从现有日期目录复制 `.gitignore`（唯一真源）。
 
 1. 原始数据放 `raw/`，只读；来源、sha256、获取时间写入 `docs/README.md`。
 2. 交付的压缩包：解压后按内容分类归位，**删除前**先征得用户确认并在 `docs/README.md` 记录原包 sha256。
@@ -92,6 +95,7 @@ just audit               # 提交前体检
 ### 4.1 产物
 
 - `output/`、`results/`、`common/figures/` 中每个文件都必须能由仓库内代码一键重跑得到；生成命令写进 `docs/README.md`「复现」，且必须是**一条 `just` 调用**。
+- 每个代码目录的入口脚本固定为 `main.py`（`just run` 依赖此约定）。
 - 代码禁止硬编码绝对路径；用 `pathlib.Path(__file__).resolve().parents[n]` 定位，输出默认写到自己所属的 `output/`，并支持 `--out` 覆盖；脚本自己 `mkdir -p` 输出目录。
 - 随机性固定种子（默认 `0`）并写入文档；多组统计显式列出种子列表。
 - `output/` 内文件禁止手工编辑：要改就改代码重跑。
@@ -103,7 +107,7 @@ just audit               # 提交前体检
 - 唯一环境入口是仓库根 `flake.nix`：提供 `python3.13` + `uv` + `just` + `git`，并用 `LD_LIBRARY_PATH` 注入 `stdenv.cc.cc.lib`、`zlib`、`freetype`，让 PyPI manylinux wheel 能在 NixOS 上加载。`flake.lock` 必须入库。
 - 进入环境：`nix develop`，或启用 direnv 后 `direnv allow` 一次，之后 `cd` 进仓库自动进入。**不在 devShell 里直接 `uv run` 会因缺系统库报错**。
 - 依赖用 uv 管理：每个代码目录一份 `pyproject.toml`，`uv lock` 生成 `uv.lock`（必须入库），`uv sync` 生成 `.venv`（不入库）。
-- 运行：`just run <dir> <script> [args...]`（内部是 `uv run python`）；一次性代码用 `just py <dir> '<code>'`。`uv.lock` 变更即依赖变更，单独提交。
+- 运行：在代码目录里 `just sync` 然后 `just run [args...]`（内部 `uv run python main.py`）；一次性代码用 `just py '<code>'`。`uv.lock` 变更即依赖变更，单独提交。
 - 禁止 `pip install` 到全局环境、禁止手工 `python -m venv`、禁止依赖未记录的全局状态。
 - 禁止绕过 `just` 在终端里手敲 `uv run` / `mkdir` / `chmod` 组合；新需求就加一条 recipe。
 
@@ -185,8 +189,9 @@ Refs: 26-12-02
 - 环境：`nix develop`（仓库根 `flake.nix`）+ uv，依赖见 `../code-final/uv.lock`
 ## 复现
 ```bash
-just sync <yy-mm-dd>/code-final
-just run <yy-mm-dd>/code-final <entry>.py --out output/
+cd <yy-mm-dd>/code-final
+just sync
+just run --out output/
 ```
 ## 结果
 - 产物清单（相对路径）：
@@ -202,6 +207,7 @@ just run <yy-mm-dd>/code-final <entry>.py --out output/
 | 26-12-02 | 迭代：白名单 git（根 + 日期两级）、Conventional Commits、ASCII 仅限路径与 git 元数据、去除 `.gitkeep`、Nix flake devShell + uv（`pyproject.toml`/`uv.lock`）、`.envrc` | 用户 |
 | 26-12-02 | 梳理：目录树合并入库标记并删去重复表格，ignore 规则不再在文档中复写，环境/产物拆分小节，合并流水账式变更记录，新增 §9 已知陷阱 | 用户 |
 | 26-12-02 | 引入 `just`（`justfile` + devShell 提供）：建骨架、同步依赖、跑 python 与传参、体检、清理统一走 recipe；禁止手敲 `uv run`/`mkdir` 组合 | 用户 |
+| 26-12-02 | just 简化为"当前目录"模型：recipe 不再收路径参数，入口脚本固定 `main.py`，devShell 注册 recipe 补全 | 用户 |
 
 ## 9. 已知陷阱（实际踩过）
 
@@ -214,4 +220,5 @@ just run <yy-mm-dd>/code-final <entry>.py --out output/
 7. **PNG 不是位级可复现**：matplotlib 版本 / 字体不同即字节不同，只保证形态一致；跨机器复现要靠 `flake.lock` + `uv.lock` 双锁。
 8. **`chmod a-w` 只是本地护栏**：git 不保存普通文件的写权限，真正的保护来自"不改 raw"这条规则与提交审查。
 9. **历史代码未必合规**：`26-12-02/code-draft/fit_magnet.py` 默认输出到脚本目录、dpi=150；提升到 `code-final/` 时必须改为写 `output/`、`mkdir -p`、300 dpi，并在 docs 记录差异。
-10. **`just` 变参不做 shell 引用**：`*args` 会以空格拼接后原样塞进 shell，含空格/引号的参数会散架（`just py ... -c "a; b"` 就是这么炸的）。这类场景用固定单参数 recipe（`py` 已用 `quote()`），或把复杂逻辑写进脚本/文档，不要堆在 justfile 里。
+10. **just 的每行 recipe 独立 shell**：`cd X` 写在上一行不会影响下一行（`clean` 曾因此误判目录）。需要切换目录时把 `cd` 与命令用 `&&` 写在**同一行**。
+11. **`just` 变参不做 shell 引用**：`*args` 会以空格拼接后原样塞进 shell，含空格/引号的参数会散架（`just py ... -c "a; b"` 就是这么炸的）。这类场景用固定单参数 recipe（`py` 已用 `quote()`），或把复杂逻辑写进脚本/文档，不要堆在 justfile 里。

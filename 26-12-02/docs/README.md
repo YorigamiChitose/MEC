@@ -24,39 +24,37 @@
 2. 在 `log10(|B|)` 空间做双三次样条（`scipy.interpolate.RectBivariateSpline`, `kx = ky = 3`, `s = 0`），
    避免跨数量级失真。
 3. 重采样到 `dx = dz = 0.1 cm` 的规则网格，写 CSV。
-4. 绘制 `pcolormesh`（`inferno` + `LogNorm`）+ 等值线，叠磁铁矩形，输出 PNG（150 dpi）。
+4. 绘制 `pcolormesh`（`inferno` + `LogNorm`）+ 等值线，叠磁铁矩形，输出 PNG（300 dpi）。
 
 ## 参数与环境
 
-- 参数：`dx = 0.1 cm`、`dz = 0.1 cm`；确定性算法，无随机种子
+- 参数：`dx = 0.1 cm`、`dz = 0.1 cm`；默认输入 `../raw/raw_data.toml`，默认输出 `output/field_fitted.{csv,png}`；
+  确定性算法，无随机种子
 - 环境：NixOS，仓库根 `nix develop`（或 `.envrc` + direnv 自动进入；
   `flake.nix` 提供 Python 3.13.18 + uv 0.11.21），依赖见 `../code-draft/uv.lock`
   （`numpy`、`scipy`、`matplotlib`）
-- 代码状态：初步代码 `../code-draft/fit_magnet.py`（尚未提升为 `code-final/`）
+- 代码状态：初步代码 `../code-draft/main.py`（入口约定 `main.py`；尚未提升为 `code-final/`）
 
 ## 复现
 
 ```bash
-just sync 26-12-02/code-draft
-just run 26-12-02/code-draft fit_magnet.py \
-  --data ../raw/raw_data.toml \
-  --csv output/field_fitted.csv \
-  --plot --png output/field_fitted.png
+cd 26-12-02/code-draft
+just sync
+just run --plot
 ```
 
 ## 结果
 
 - `../code-draft/output/field_fitted.csv`：81 × 81 网格，6562 行（含表头），列 `x_cm,z_cm,B_mT`
-- `../code-draft/output/field_fitted.png`：对数色标分布图
+- `../code-draft/output/field_fitted.png`：对数色标分布图，2400×1800 px @ 300 dpi
 - 峰值 406.0 mT @ (x = 0.0, z = 1.0 cm)；网格最小值 0.53 mT
 - 与原始 zip 内同名产物比对：CSV 数值逐行一致（原文件为 CRLF 行尾，其余相同）；
-  PNG 因 matplotlib 版本不同非位级一致，形态一致
+  PNG 因 matplotlib 版本不同非位级一致，形态一致（现按仓库规则重绘为 300 dpi）
 
 ## 结论与遗留问题
 
 - 数据为手工采样，仅定性；样条在 x = ±4 cm、z = 9 cm 边界处是插值终点，无外推能力。
-- 待办（提升到 `code-final/` 时）：默认输出路径改为本目录 `output/` 并自动 `mkdir -p`；
-  增加与偶极/有限元模型的定量对照；补充不确定度说明。
+- 待办（提升到 `code-final/` 时）：增加与偶极/有限元模型的定量对照；补充不确定度说明。
 - 原始交付件 `requirements.txt` 已删除（依赖已由 `pyproject.toml` + `uv.lock` 完整表达，历史可在 commit 中追溯）。
 
 ## 变更记录
@@ -66,3 +64,5 @@ just run 26-12-02/code-draft fit_magnet.py \
   `field_fitted.csv`、`field_fitted.png` 属生成物，改由代码重跑至 `code-draft/output/`；zip 删除。
   新增 `pyproject.toml` + `uv.lock`，用 `nix develop` + `uv` 复现；删除被取代的 `requirements.txt`。
 - 26-12-02：复现命令收敛为 `just sync` + `just run`（`justfile` 提供统一入口）。
+- 26-12-02：入口脚本改名为 `main.py`（`just run` 依赖此约定）；默认输入/输出改为 `../raw/raw_data.toml`
+  与 `output/`，脚本自建输出目录；出图 dpi 由 150 改为 300。
