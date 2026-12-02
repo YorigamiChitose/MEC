@@ -399,10 +399,13 @@ def plot_spectrum(day, best, out):
 
 
 # ================================================================ 4. 入口
-def run_day(day):
-    """raw/recNN.mat → 可分析片段（output/segNN.mat）+ 指标 + 报表 + 两张图。"""
+def run_day(day, out=None):
+    """raw/recNN.mat → 可分析片段（segNN.mat）+ 指标 + 报表 + 两张图。
+
+    out 默认 <day>/code-draft/output；可指向别处（例如 analysis 实验的 ref/）。
+    """
     day = Path(day)
-    out = day / "code-draft" / "output"
+    out = Path(out) if out else day / "code-draft" / "output"
     out.mkdir(parents=True, exist_ok=True)
 
     recs = load_records(day)
