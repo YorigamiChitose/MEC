@@ -21,7 +21,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.colors import LogNorm
-from scipy.interpolate import RectBivariateSpline
+from scipy.interpolate import CubicSpline, RectBivariateSpline
 
 DX = DZ = 0.1      # 输出网格步长 (cm)
 
@@ -52,18 +52,40 @@ def to_grid(lines):
     return x, y, B
 
 
-def fit(x, y, B, dx=DX, dz=DZ):
-    """log10 空间双三次样条（与 26-12-02 小磁铁同一做法）。
-
-    注意转置：RectBivariateSpline(x, y, logB.T).ev(xi, yi) 返回 (len(xi), len(yi))，
-    本项目一律用 (ny, nx) 排列，返回前 .T。
-    """
+def fit_spline(x, y, B, xi, yi):
+    """插值型：log10 空间双三次样条，必过 9 个测量节点（会保留数据的 W 形）。"""
     spl = RectBivariateSpline(x, y, np.log10(B).T, kx=3, ky=3, s=0)
+    Bi = np.power(10.0, spl(xi, yi)).T
+    node_err = np.abs(np.power(10.0, spl.ev(np.repeat(x, len(y)), np.tile(y, len(x)))) - B.T.ravel())
+    return Bi, float(node_err.max()), float(np.mean(node_err))
+
+
+def fit_even(x, y, B, xi, yi, deg):
+    """物理约束型：每个 x 上用 |y| 的偶次多项式（a + b|y|^2 + ...）最小二乘拟合。
+
+    两块平行板之间的 |B| 应当在中点最小、向两板单调增强，因此用偶次多项式天然满足
+    "关于 y = 0 对称且随 |y| 单调"，代价是不再穿过测量节点（残差即为测量误差的量度）。
+    """
+    Yn = np.abs(y) / np.abs(y).max()
+    A = np.vstack([Yn ** k for k in range(0, deg + 1, 2)]).T
+    coef, *_ = np.linalg.lstsq(A, B, rcond=None)
+    resid_nodes = A @ coef - B
+    Yf = np.abs(yi) / np.abs(y).max()
+    Af = np.vstack([Yf ** k for k in range(0, deg + 1, 2)]).T
+    mid = Af @ coef                                    # (ny, nx) at measured x
+    Bi = np.vstack([CubicSpline(x, mid[i])(xi) for i in range(len(yi))])
+    return Bi, float(np.abs(resid_nodes).max()), float(np.sqrt(np.mean(resid_nodes ** 2)))
+
+
+def fit(x, y, B, dx=DX, dz=DZ, model="even2"):
     xi = np.arange(x[0], x[-1] + 1e-9, dx)
     yi = np.arange(y[0], y[-1] + 1e-9, dz)
-    Bi = np.power(10.0, spl(xi, yi)).T
+    if model == "spline":
+        Bi, emax, erms = fit_spline(x, y, B, xi, yi)
+    else:
+        Bi, emax, erms = fit_even(x, y, B, xi, yi, int(model[4:]))
     assert Bi.shape == (len(yi), len(xi))
-    return xi, yi, Bi, spl
+    return xi, yi, Bi, dict(model=model, node_error_max=emax, model_rms=erms)
 
 
 def write_csv(xi, yi, Bi, path):
@@ -90,8 +112,9 @@ def plot(x, y, B, xi, yi, Bi, cfg, path):
         ax.axhline(yb, color="white", lw=2.0)
     ax.set_xlabel("x / cm")
     ax.set_ylabel("y / cm")
-    ax.set_title("(a) fitted |B| on the y0x plane (log scale); grey dots = measured samples\n"
-                 "y has only 9 measurement lines -> 0.1 cm grid in y is interpolation, not resolution")
+    ax.set_title(f"(a) fitted |B| on the y0x plane (log scale), y model = {cfg.get('_model', 'even2')}; "
+                 f"grey dots = measured\ny has only 9 measurement lines -> the 0.1 cm y grid is model "
+                 f"evaluation, not resolution", fontsize=10)
     fig.colorbar(cf, ax=ax, label="|B| (mT)")
 
     # (b) 沿 y 的剖面（取 x = 0 与两侧）
@@ -103,7 +126,8 @@ def plot(x, y, B, xi, yi, Bi, cfg, path):
         ax.plot(yi, Bi[:, k], "-", lw=1.2, color=c, label=f"x = {xi[k]:+.1f} cm")
     ax.set_xlabel("y / cm (vertical, between plates)")
     ax.set_ylabel("|B| (mT)")
-    ax.set_title("(b) profiles along y\ncircles = measured, lines = spline", fontsize=9)
+    ax.set_title(f"(b) profiles along y\ncircles = measured, lines = {cfg.get('_model', 'even2')}",
+                 fontsize=9)
     ax.grid(alpha=0.3)
     ax.legend(fontsize=7)
 
@@ -116,11 +140,38 @@ def plot(x, y, B, xi, yi, Bi, cfg, path):
         ax.plot(xi, Bi[k], "-", lw=1.0, color=c, label=f"y = {yi[k]:+.2f} cm")
     ax.set_xlabel("x / cm (scan direction)")
     ax.set_ylabel("|B| (mT)")
-    ax.set_title("(c) profiles along x: measured (circles) vs spline (lines)", fontsize=9)
+    ax.set_title(f"(c) profiles along x: measured (circles) vs model (lines, {cfg.get('_model', 'even2')})",
+                 fontsize=9)
     ax.grid(alpha=0.3)
     ax.legend(fontsize=7, ncol=5)
 
     fig.suptitle(f"{cfg['setup']['magnet']} gap {gap} cm: |B| map", fontsize=13)
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_y_models(x, y, B, cfg, path):
+    """三个 y 模型在同一批剖面上的对比，用来判断"W 形"该保留还是该修正。"""
+    gap = cfg["setup"]["gap_cm"]
+    xi = np.arange(x[0], x[-1] + 1e-9, DX)
+    yi = np.arange(y[0], y[-1] + 1e-9, DZ)
+    models = {name: fit(x, y, B, DX, DZ, name)[2] for name in ("spline", "even2", "even4")}
+
+    fig, axes = plt.subplots(1, 3, figsize=(13.2, 4.2), sharey=True)
+    for ax, xt in zip(axes, (-2.0, 0.0, 2.0)):
+        j = int(np.argmin(np.abs(x - xt)))
+        ax.plot(y, B[:, j], "o", ms=5, mfc="none", color="0.2", label="measured")
+        for (name, Bi), c in zip(models.items(), ("C3", "C0", "C2")):
+            k = int(np.argmin(np.abs(xi - xt)))
+            ax.plot(yi, Bi[:, k], "-", lw=1.4, color=c, label=name)
+        ax.set_xlabel("y / cm")
+        ax.set_title(f"x = {x[j]:+.1f} cm", fontsize=10)
+        ax.grid(alpha=0.3)
+    axes[0].set_ylabel("|B| (mT)")
+    axes[0].legend(fontsize=8)
+    fig.suptitle("y-direction models: spline keeps the measured W shape near |y| = 0.6 cm, "
+                 "even polynomials force the physical minimum at y = 0", fontsize=10)
+    fig.tight_layout()
     fig.savefig(path, dpi=300, bbox_inches="tight")
     plt.close(fig)
 
@@ -130,6 +181,10 @@ def main():
     ap.add_argument("--data", default=None, help="默认 ../raw/plate_gap5cm.toml")
     ap.add_argument("--out", default=None, help="默认 ../code-draft/output/")
     ap.add_argument("--no-plot", action="store_true", help="只出 CSV，不画图")
+    ap.add_argument("--y-model", default="even2", choices=["even2", "even4", "spline"],
+                    help="y 方向模型：even2/even4 = |y| 偶次多项式（物理约束、单调、对称）；"
+                         "spline = 插值样条（必过节点，保留 W 形）")
+    ap.add_argument("--compare", action="store_true", help="另出 y 模型对比图")
     args = ap.parse_args()
 
     here = Path(__file__).resolve()
@@ -139,11 +194,8 @@ def main():
 
     cfg, lines = load(data)
     x, y, B = to_grid(lines)
-    xi, yi, Bi, spl = fit(x, y, B)
+    xi, yi, Bi, model = fit(x, y, B, model=args.y_model)
     write_csv(xi, yi, Bi, out / "field_fitted.csv")
-
-    # 样条在测量节点上的误差（应约为 0，仅作健全性检查）
-    node_err = np.power(10.0, spl.ev(np.repeat(x, len(y)), np.tile(y, len(x)))) - B.T.ravel()
     # 上下对称性：y 与 -y 两条扫描线的差
     n = len(lines)
     sym = [dict(pair=f"{lines[i]['name']}/{lines[n - 1 - i]['name']}",
@@ -172,7 +224,8 @@ def main():
         b_min=float(B.min()), b_max=float(B.max()),
         fit_min=float(Bi.min()), fit_max=float(Bi.max()),
         peak=dict(x=float(xi[ix]), y=float(yi[iy]), b=float(Bi[iy, ix])),
-        node_error_max=float(np.max(np.abs(node_err))),
+        y_model=model['model'], node_error_max=model['node_error_max'],
+        model_rms_mT=model['model_rms'],
         symmetry=sym,
         tilt=tilt,
         grid_step=[DX, DZ],
@@ -183,14 +236,18 @@ def main():
     (out / "fit_summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False) + "\n")
 
     if not args.no_plot:
+        cfg["_model"] = model["model"]
         plot(x, y, B, xi, yi, Bi, cfg, out / "field_fitted.png")
+    if args.compare:
+        plot_y_models(x, y, B, cfg, out / "compare_y_models.png")
 
     print(f"grid : {len(x)} x-samples [{x[0]:+.2f}, {x[-1]:+.2f}] cm, "
           f"{len(y)} y-lines [{y[0]:+.3f}, {y[-1]:+.3f}] cm, dy = {np.diff(y).mean():.3f} cm")
     print(f"|B|  : measured {B.min():.1f}..{B.max():.1f} mT -> fitted "
           f"{Bi.min():.1f}..{Bi.max():.1f} mT")
     print(f"peak : {Bi.max():.1f} mT at (x={summary['peak']['x']:+.1f}, y={summary['peak']['y']:+.2f}) cm")
-    print(f"nodes: max |spline - data| = {summary['node_error_max']:.2e} mT (interpolating spline)")
+    print(f"model: {summary['y_model']} | node err max {summary['node_error_max']:.2e} mT "
+          f"| model RMS {summary['model_rms_mT']:.3f} mT")
     print("sym  : |B(y)| vs |B(-y)| mean |diff| (mT)")
     for s in summary["symmetry"]:
         print(f"       {s['pair']:>13}  y={s['y_cm']:+.3f}  {s['mean_abs_diff']:5.2f}")
