@@ -207,45 +207,51 @@ def scaling_exponent(mask_a, Ba, mask_b, Bb, area, ratio):
 
 # ---------------------------------------------------------------- 图
 def plot_space_small(x, y, B, path):
-    """小磁铁：磁铁在手臂**外面**，接触电极夹在磁铁与皮肤之间。"""
+    """小磁铁：磁铁占 z = 0–1 cm，场图从它的上表面开始，接触电极在 1.0–1.2 cm 的缝里。"""
     fig, ax = plt.subplots(figsize=(8.0, 6.6))
-    cf = ax.pcolormesh(x, y, B, cmap="inferno", norm=LogNorm(vmin=max(B.min(), 1.0), vmax=B.max()),
+    # y 是"离磁铁表面的距离"，画图时换回"木板上方高度" z = d + MAGNET_HEIGHT
+    z = y + MAGNET_HEIGHT
+    cf = ax.pcolormesh(x, z, B, cmap="inferno", norm=LogNorm(vmin=max(B.min(), 1.0), vmax=B.max()),
                        shading="auto")
     for thr, ls in zip((200, 100, 50, 20), ("-", "--", "-.", ":")):
-        cs = ax.contour(x, y, B, levels=[thr], colors="white", linewidths=0.9, linestyles=ls)
+        cs = ax.contour(x, z, B, levels=[thr], colors="white", linewidths=0.9, linestyles=ls)
         ax.clabel(cs, fmt=lambda v: f"{v:.0f} mT", fontsize=7, colors="white")
 
-    # 手臂组织：与皮肤相切的整圆截面（磁铁在圆外）
+    # 手臂：皮肤在 z = 1.2 cm，整圆截面与皮肤相切（磁铁在圆外）
+    skin = MAGNET_HEIGHT + SKIN_GAP
+    cz = skin + R_ARM
     th = np.linspace(0, 2 * np.pi, 300)
-    cz = SKIN_GAP + R_ARM
     ax.plot(R_ARM * np.cos(th), cz + R_ARM * np.sin(th), color="C0", lw=1.8,
             label=f"arm cross-section, r = {R_ARM} cm (magnet stays outside)")
-    ax.axhline(SKIN_GAP, color="C0", lw=1.4)
-    ax.text(2.15, SKIN_GAP + 0.12, "skin surface", color="C0", fontsize=7)
+    ax.axhline(skin, color="C0", lw=1.4)
+    ax.text(2.15, skin + 0.12, "skin surface", color="C0", fontsize=7)
 
-    # 磁铁（在手臂外面）与 0.2 cm 间隙（电极所在）
-    ax.add_patch(plt.Rectangle((-1.0, -1.0), 2.0, 1.0, fc="0.25", ec="white"))
-    ax.text(0, -0.5, "magnet 1x2x2 cm\n(outside the arm)", color="white", ha="center",
-            va="center", fontsize=8)
-    ax.add_patch(plt.Rectangle((-4, 0.0), 8, SKIN_GAP, fc="0.35", alpha=0.45, ec="none"))
-    ax.plot(0, ELECTRODE_GAP, "o", mfc="white", mec="C1", ms=7, mew=1.6)
+    # 磁铁本体：z = 0–1 cm
+    ax.add_patch(plt.Rectangle((-1.0, 0.0), 2.0, MAGNET_HEIGHT, fc="0.25", ec="white"))
+    ax.text(0, MAGNET_HEIGHT / 2, "magnet 1x2x2 cm\n(outside the arm)",
+            color="white", ha="center", va="center", fontsize=8)
+
+    # 0.2 cm 缝隙与接触电极（z = 1.0–1.2 cm）
+    ax.add_patch(plt.Rectangle((-4, MAGNET_HEIGHT), 8, SKIN_GAP, fc="0.35", alpha=0.45, ec="none"))
+    z_el = MAGNET_HEIGHT + ELECTRODE_GAP
     b_el = float(bilinear(x, y, B, 0.0, ELECTRODE_GAP))
-    ax.annotate(f"contact electrode\n{b_el:.0f} mT at 0.1 cm\n(interpolated between rows)",
-                (0, ELECTRODE_GAP), (-3.05, 1.15), color="C1", fontsize=7.5,
+    ax.plot(0, z_el, "o", mfc="white", mec="C1", ms=7, mew=1.6)
+    ax.annotate(f"contact electrode\n{b_el:.0f} mT at {z_el:.1f} cm\n(interpolated between rows)",
+                (0, z_el), (-3.05, 2.05), color="C1", fontsize=7.5,
                 arrowprops=dict(arrowstyle="->", color="C1", lw=0.9))
 
-    # 实测区是磁铁另一面的空气场，按磁铁对称性当作组织内深度分布使用
     ax.annotate("measured in air on the opposite face;\nused as a symmetry proxy for tissue depth",
-                (1.6, 6.6), (-3.9, 7.4), color="white", fontsize=7,
+                (1.6, MAGNET_HEIGHT + 6.6), (-3.9, MAGNET_HEIGHT + 7.4), color="white", fontsize=7,
                 arrowprops=dict(arrowstyle="->", color="white", lw=0.8))
-    ax.plot(0, 0.0, "o", mfc="none", mec="white", ms=8)
-    ax.annotate("406 mT at the magnet face", (0, 0.0), (0.55, 1.5), color="white", fontsize=8,
-                arrowprops=dict(arrowstyle="->", color="white", lw=0.8))
+    ax.plot(0, MAGNET_HEIGHT, "o", mfc="none", mec="white", ms=8)
+    ax.annotate("406 mT at the magnet face (z = 1 cm)", (0, MAGNET_HEIGHT), (0.55, MAGNET_HEIGHT + 1.5),
+                color="white", fontsize=8, arrowprops=dict(arrowstyle="->", color="white", lw=0.8))
+
     ax.set_xlim(x.min(), x.max())
-    ax.set_ylim(-1.1, min(y.max(), cz + R_ARM + 0.8))
+    ax.set_ylim(-0.2, min(z.max(), cz + R_ARM + 0.8))
     ax.set_xlabel("x / cm  (across the magnet)")
-    ax.set_ylabel("z / cm  (0 = magnet face, towards the arm)")
-    ax.set_title("fig 1  small magnet outside the arm, electrode in the 0.2 cm gap", fontsize=10.5)
+    ax.set_ylabel("z / cm  above the board  (magnet occupies 0-1 cm)")
+    ax.set_title("fig 1  small magnet (z = 0-1 cm) outside the arm, electrode in the gap", fontsize=10)
     ax.legend(fontsize=7.5, loc="upper right")
     fig.colorbar(cf, ax=ax, label="|B| (mT)")
     fig.tight_layout()
