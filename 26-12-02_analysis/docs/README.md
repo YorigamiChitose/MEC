@@ -2,6 +2,8 @@
 
 ## 目标
 
+（图文版解读见 [`REPORT.md`](REPORT.md)：一张图一节、逐元素说明 + 名词解释 + 结论。）
+
 用已有的两次磁场测量 + 三次 MEC 实测，量化两件事：
 
 1. **测量空间**：两种磁铁配置把多大的空间、多强的场作用到手臂上？
@@ -42,7 +44,8 @@ just run 26-12-02_analysis     # 先 ref（重新生成上游结果），再跑�
 
 ## 分析一：测量空间
 
-产物：`output/fig_space.png`（两张场图叠手臂位置与阈值等值线）、`output/fig_decay.png`、`output/field_metrics.csv`
+产物：`output/fig1_space_small.png`、`output/fig2_space_plates.png`（各一张，叠手臂位置与阈值等值线）、
+`output/fig3_decay_small.png`、`output/fig4_decay_plates.png`、`output/field_metrics.csv`
 
 | 指标 | 小磁铁 1×2×2 cm（贴皮肤） | 两块平板 5 cm 间隙 |
 | --- | --- | --- |
@@ -60,7 +63,7 @@ just run 26-12-02_analysis     # 先 ref（重新生成上游结果），再跑�
 
 ## 分析二：场强对待测信号的影响
 
-产物：`output/fig_scaling.png`、`output/signal_metrics.csv`、`output/scaling.csv`
+产物：`output/fig5_scaling.png`、`output/signal_metrics.csv`、`output/scaling.csv`
 
 用两次实验的**最优段**（11-15 `seg16`/rec22，11-21 `seg09`/rec09，两者逐搏 r 均为 0.95）：
 
@@ -125,3 +128,4 @@ just clean 26-12-02_analysis      # 清 ref/ 与 output/
 - 26-12-02：为 `26-11-*` / `26-12-02` 补 `--out`，使结果可被外部实验取用。
 - 26-12-02：完成测量空间量化（阈值覆盖、作用距离、梯度、场强积分）与场强-信号标定（p*、q*、敏感性）；
   11-12 仅作附录一致性说明。
+- 26-12-02：图拆成 5 张单图（小磁铁/平板各 2 张 + 标定 1 张），新增图文报告 `docs/REPORT.md`。

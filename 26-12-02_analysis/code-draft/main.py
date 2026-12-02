@@ -146,83 +146,113 @@ def scaling_exponent(mask_a, Ba, mask_b, Bb, area, ratio):
 
 
 # ---------------------------------------------------------------- 图
-def plot_space(grids, path):
-    fig, axes = plt.subplots(1, 2, figsize=(13.4, 5.4))
-
-    x, y, B = grids["small"]
-    ax = axes[0]
-    cf = ax.pcolormesh(x, y, B, cmap="inferno", norm=LogNorm(vmin=B.min(), vmax=B.max()),
+def plot_space_small(x, y, B, path):
+    """小磁铁：一张图只讲"场强集中在哪里、能伸多远"。"""
+    fig, ax = plt.subplots(figsize=(7.6, 6.4))
+    cf = ax.pcolormesh(x, y, B, cmap="inferno", norm=LogNorm(vmin=max(B.min(), 1.0), vmax=B.max()),
                        shading="auto")
-    for frac, ls in ((0.5, "-"), (0.2, "--"), (0.1, ":")):
-        ax.contour(x, y, B, levels=[frac * B.max()], colors="white",
-                   linewidths=0.8, linestyles=ls)
+    for thr, ls in zip((200, 100, 50, 20), ("-", "--", "-.", ":")):
+        cs = ax.contour(x, y, B, levels=[thr], colors="white", linewidths=0.9, linestyles=ls)
+        ax.clabel(cs, fmt=lambda v: f"{v:.0f} mT", fontsize=7, colors="white")
     th = np.linspace(0, np.pi, 200)
-    ax.plot(R_ARM * np.cos(th), SKIN_GAP + R_ARM * np.sin(th), color="C0", lw=1.6,
-            label=f"arm (r={R_ARM} cm)")
+    ax.plot(R_ARM * np.cos(th), SKIN_GAP + R_ARM * np.sin(th), color="C0", lw=1.8,
+            label=f"arm cross-section (r = {R_ARM} cm)")
     ax.axhline(SKIN_GAP, color="C0", lw=1.0, ls="--")
     ax.axhspan(1e-9, EXTRAP_MAX, color="C0", alpha=0.10)
-    ax.text(-3.6, 0.55, "extrapolated\n(z < 1 cm)", color="C0", fontsize=7)
+    ax.text(-3.7, 0.55, "z < 1 cm: not measured", color="C0", fontsize=7)
     ax.add_patch(plt.Rectangle((-1.0, -1.0), 2.0, 1.0, fc="0.25", ec="white"))
-    ax.text(0, -0.5, "magnet", color="white", ha="center", va="center", fontsize=8)
+    ax.text(0, -0.5, "magnet 1x2x2 cm", color="white", ha="center", va="center", fontsize=8)
+    ax.plot(0, 1.0, "o", mfc="none", mec="white", ms=8)
+    ax.annotate("406 mT at z = 1 cm", (0, 1.0), (0.7, 2.6), color="white", fontsize=8,
+                arrowprops=dict(arrowstyle="->", color="white", lw=0.8))
     ax.set_xlim(x.min(), x.max())
     ax.set_ylim(-1.1, y.max())
-    ax.set_xlabel("x / cm")
-    ax.set_ylabel("z / cm (distance above magnet)")
-    ax.set_title("(a) small magnet 1x2x2 cm on skin (plane z0x)", fontsize=10)
+    ax.set_xlabel("x / cm  (across the magnet)")
+    ax.set_ylabel("z / cm  (distance above the magnet face)")
+    ax.set_title("fig 1  small magnet on skin: where the field actually is", fontsize=11)
     ax.legend(fontsize=8, loc="upper right")
     fig.colorbar(cf, ax=ax, label="|B| (mT)")
-
-    x, y, B = grids["plates"]
-    ax = axes[1]
-    cf = ax.pcolormesh(x, y, B, cmap="inferno", norm=LogNorm(vmin=B.min(), vmax=B.max()),
-                       shading="auto")
-    for frac, ls in ((0.5, "-"), (0.2, "--"), (0.1, ":")):
-        ax.contour(x, y, B, levels=[frac * B.max()], colors="white",
-                   linewidths=0.8, linestyles=ls)
-    th = np.linspace(0, 2 * np.pi, 300)
-    ax.plot(R_ARM * np.cos(th), R_ARM * np.sin(th), color="C0", lw=1.6,
-            label=f"arm cross-section (r={R_ARM} cm)")
-    for yb in (-PLATE_GAP / 2, PLATE_GAP / 2):
-        ax.axhline(yb, color="white", lw=2.0)
-    ax.set_xlim(x.min(), x.max())
-    ax.set_ylim(y.min(), y.max())
-    ax.set_xlabel("x / cm")
-    ax.set_ylabel("y / cm (between plates)")
-    ax.set_title("(b) two plates, gap 5 cm, arm suspended at centre", fontsize=10)
-    ax.legend(fontsize=8, loc="upper right")
-    fig.colorbar(cf, ax=ax, label="|B| (mT)")
-
-    fig.suptitle("measurement space: contours at 50 / 20 / 10 % of peak |B| (white, solid/dashed/dotted)",
-                 fontsize=10)
     fig.tight_layout()
     fig.savefig(path, dpi=300, bbox_inches="tight")
     plt.close(fig)
 
 
-def plot_decay(decay, path):
-    fig, axes = plt.subplots(1, 2, figsize=(12.6, 4.2))
+def plot_space_plates(x, y, B, path):
+    """平板：一张图只讲"整个间隙都是工作区，但场很弱很匀"。"""
+    fig, ax = plt.subplots(figsize=(7.6, 6.4))
+    cf = ax.pcolormesh(x, y, B, cmap="inferno", shading="auto")
+    for thr, ls in zip((200, 100, 50, 20), ("-", "--", "-.", ":")):
+        if thr < B.min() or thr > B.max():
+            continue
+        cs = ax.contour(x, y, B, levels=[thr], colors="white", linewidths=0.9, linestyles=ls)
+        ax.clabel(cs, fmt=lambda v: f"{v:.0f} mT", fontsize=7, colors="white")
+    th = np.linspace(0, 2 * np.pi, 300)
+    ax.plot(R_ARM * np.cos(th), R_ARM * np.sin(th), color="C0", lw=1.8,
+            label=f"arm cross-section (r = {R_ARM} cm)")
+    for yb in (-PLATE_GAP / 2, PLATE_GAP / 2):
+        ax.axhline(yb, color="white", lw=2.2)
+        ax.text(x.min() + 0.15, yb - 0.28, "plate surface", color="white", fontsize=7)
+    ax.annotate(f"{B.min():.1f}-{B.max():.1f} mT\nover the whole gap", (0, 0),
+                (-2.4, 1.6), color="white", fontsize=8,
+                arrowprops=dict(arrowstyle="->", color="white", lw=0.8))
+    ax.set_xlim(x.min(), x.max())
+    ax.set_ylim(y.min(), y.max())
+    ax.set_xlabel("x / cm  (across the plate width; scanned centre 5 of 10 cm)")
+    ax.set_ylabel("y / cm  (between the two plates)")
+    ax.set_title("fig 2  two plates 5 cm apart: a weak but almost flat field", fontsize=11)
+    ax.legend(fontsize=8, loc="upper right")
+    fig.colorbar(cf, ax=ax, label="|B| (mT)")
+    fig.tight_layout()
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
 
-    d, b, n, c, measured = decay["small"]
-    ax = axes[0]
-    ax.loglog(d, b, "o-", ms=2.5, lw=1.0, color="C3", label="fit map (x = 0)")
-    ax.loglog(d, c * d ** (-n), "--", lw=0.9, color="0.3",
-              label=f"power law, n = {n:.2f}")
-    ax.axvspan(d.min(), measured, color="C0", alpha=0.10)
-    ax.text(1.05, b.max() * 0.5, "extrapolated", color="C0", fontsize=7, rotation=90)
-    ax.set_xlabel("distance above magnet / cm")
+
+def plot_decay_small(x, y, B, n, c, path):
+    """小磁铁：一张图只讲"场强随距离掉得多快"，并明确标出哪段不是实测。"""
+    k = int(np.argmin(np.abs(x)))
+    meas = y >= EXTRAP_MAX
+    fig, ax = plt.subplots(figsize=(8.6, 5.2))
+    ax.loglog(y[meas], B[meas, k], "o-", ms=3, lw=1.3, color="C3", label="measured (z >= 1 cm)")
+    ax.loglog(y[~meas], B[~meas, k], ":", lw=1.6, color="C0",
+              label="clamped lower bound (z < 1 cm, not measured)")
+    fit = (y >= 1.0) & (y <= 4.0)
+    ax.loglog(y[fit], c * y[fit] ** (-n), "--", lw=1.0, color="0.35",
+              label=f"power-law fit over 1-4 cm: |B| ~ d^-{n:.2f}")
+    for thr in (100, 50, 20):
+        ok = y[B[:, k] >= thr]
+        if len(ok):
+            ax.axvline(ok.max(), color="0.6", lw=0.7, ls=":")
+            ax.text(ok.max(), 2.0, f"{thr} mT @ {ok.max():.1f} cm", rotation=90,
+                    fontsize=7, ha="right", va="bottom", color="0.35")
+    ax.axvspan(y.min(), EXTRAP_MAX, color="C0", alpha=0.10)
+    ax.annotate("extrapolating the power law to 0.2 cm\nwould predict ~2x10^4 mT: unphysical,\nso it is NOT used",
+                (0.2, 4000), (1.5, 6000), fontsize=7, color="0.25",
+                arrowprops=dict(arrowstyle="->", color="0.25", lw=0.7))
+    ax.set_ylim(0.8, 2e4)
+    ax.set_xlabel("distance above the magnet face / cm")
     ax.set_ylabel("|B| (mT)")
-    ax.set_title("(a) small magnet: decay along axis", fontsize=10)
+    ax.set_title("fig 3  small magnet: the field dies off within 2-4 cm", fontsize=11)
     ax.grid(alpha=0.3, which="both")
-    ax.legend(fontsize=8)
+    ax.legend(fontsize=7.5, loc="lower left")
+    fig.tight_layout()
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
 
-    d, b, lam = decay["plates"]
-    ax = axes[1]
-    ax.semilogy(d, b, "o-", ms=2.5, lw=1.0, color="C1")
-    ax.set_xlabel("distance from mid-plane / cm")
+
+def plot_decay_plates(x, y, B, path):
+    """平板：一张图只讲"间隙里几乎没有梯度"，同时标出手臂与板面位置。"""
+    k = int(np.argmin(np.abs(x)))
+    d = np.abs(y)
+    fig, ax = plt.subplots(figsize=(8.2, 5.0))
+    ax.plot(d, B[:, k], "o-", ms=3, lw=1.2, color="C1")
+    ax.axvline(R_ARM, color="C0", lw=1.2, ls="--", label=f"arm surface (r = {R_ARM} cm)")
+    ax.axvline(PLATE_GAP / 2, color="0.3", lw=1.0, ls=":", label="plate surface")
+    ax.set_ylim(B.min() - 6, B.max() + 3)
+    ax.set_xlabel("|y| / cm  (distance from the mid-plane, towards either plate)")
     ax.set_ylabel("|B| (mT)")
-    ax.set_title(f"(b) plates: |B| vs |y| at x = 0 (only 1.2x variation)", fontsize=10)
-    ax.grid(alpha=0.3, which="both")
-
+    ax.set_title(f"fig 4  plates: |B| varies only {B.max() - B.min():.1f} mT across the gap", fontsize=11)
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8, loc="lower right")
     fig.tight_layout()
     fig.savefig(path, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -244,9 +274,8 @@ def plot_scaling(sig, ps, f, p_star, sens, path):
     ax.set_xticks(idx, labels)
     ax.set_ylabel("normalised to small magnet")
     ax.set_title("(a) measured response", fontsize=10)
-    ax.legend(fontsize=8, loc="lower center", bbox_to_anchor=(0.5, 1.12), ncol=2,
-              frameon=False)
-    ax.set_ylim(0, 1.15)
+    ax.legend(fontsize=7.5, loc="upper right")
+    ax.set_ylim(0, 1.32)
     ax.grid(alpha=0.3, axis="y")
 
     ax = fig.add_subplot(gs[0, 1])
@@ -269,8 +298,9 @@ def plot_scaling(sig, ps, f, p_star, sens, path):
     ax.set_title("(c) sensitivity to geometry assumptions", fontsize=10)
     ax.grid(alpha=0.3, axis="y")
 
-    fig.suptitle("field strength vs measured signal: two configurations only, so p is indicative, not calibrated",
-                 fontsize=10)
+    fig.suptitle("field strength vs measured signal (two configurations only: p is indicative, not a calibration)",
+                 fontsize=9.5, y=0.98)
+    fig.subplots_adjust(top=0.82)
     fig.savefig(path, dpi=300, bbox_inches="tight")
     plt.close(fig)
 
@@ -405,11 +435,11 @@ def main():
                    field=dict(small=fm_small, plates=fm_plates))
     (out / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False) + "\n")
 
-    plot_space({"small": (xs2, ys2, Bs2), "plates": (xp, yp, Bp)}, out / "fig_space.png")
-    decay = dict(small=(ys2, Bs2[:, int(np.argmin(np.abs(xs2)))], n_small, c_small, EXTRAP_MAX),
-                 plates=(np.abs(yp), Bp[:, int(np.argmin(np.abs(xp)))], None))
-    plot_decay(decay, out / "fig_decay.png")
-    plot_scaling(sig, ps, f, p_star, sens, out / "fig_scaling.png")
+    plot_space_small(xs2, ys2, Bs2, out / "fig1_space_small.png")
+    plot_space_plates(xp, yp, Bp, out / "fig2_space_plates.png")
+    plot_decay_small(xs2, ys2, Bs2, n_small, c_small, out / "fig3_decay_small.png")
+    plot_decay_plates(xp, yp, Bp, out / "fig4_decay_plates.png")
+    plot_scaling(sig, ps, f, p_star, sens, out / "fig5_scaling.png")
 
     # ---- 控制台摘要
     print(f"arm model: r = {R_ARM} cm, skin gap = {SKIN_GAP} cm, plate gap = {PLATE_GAP} cm, "
@@ -434,7 +464,8 @@ def main():
           f"SNR {sig['snr_1212']:.2f}, artifact {sig['art_1212']:.1f} "
           f"-> same-config artifact spread {sig['art_1212']:.1f}-{sig['art_small']:.1f} counts")
     print(f"wrote {out}/{{field_metrics.csv,signal_metrics.csv,scaling.csv,summary.json,"
-          f"fig_space.png,fig_decay.png,fig_scaling.png}}")
+          f"fig1_space_small.png,fig2_space_plates.png,fig3_decay_small.png,"
+          f"fig4_decay_plates.png,fig5_scaling.png}}")
 
 
 if __name__ == "__main__":
