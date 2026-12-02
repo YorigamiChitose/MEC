@@ -21,6 +21,7 @@ REF = Path(__file__).resolve().parents[1] / "ref"
 OUT = Path(__file__).resolve().parent / "output" / "present"
 
 R_ARM = 2.0        # 手臂半径 (cm)
+ELECTRODE_GAP = 0.1  # 小磁铁接触电极离磁铁表面 (cm)
 SKIN_GAP = 0.2     # 磁铁表面到皮肤 (cm)，小磁铁专用
 MAGNET_H = 1.0     # 26-12-02 场图的 z 原点在木板，磁铁占 0–1 cm
 FS = 75.0          # MEC 采样率 (Hz)
@@ -147,13 +148,53 @@ def fig_spectrum(path):
     plt.close(fig)
 
 
+def fig_relative(path):
+    """图 5：各自以"皮肤处场强"归一后的衰减（相对定量：往深处走会损失多少）。"""
+    xs, ys, Bs = load_field(REF / "mag_small" / "field_fitted.csv")
+    xp, yp, Bp = load_field(REF / "mag_plates" / "field_fitted.csv")
+    d_s = np.round(ys - MAGNET_H - SKIN_GAP, 10)        # 小磁铁：皮肤以下深度（取整避开浮点误差）
+    keep_s = d_s >= -1e-9
+    bs = Bs[keep_s, int(np.argmin(np.abs(xs)))]
+    d_s = np.clip(d_s[keep_s], 0.0, None)
+
+    inside = np.abs(yp) <= R_ARM                       # 平板：只取手臂截面内
+    d_p = np.round(R_ARM - np.abs(yp)[inside], 10)
+    bp = Bp[inside, int(np.argmin(np.abs(xp)))]
+    order = np.argsort(d_p)                            # 变成递增
+    d_p, bp = d_p[order], bp[order]
+
+    b0_s = float(np.interp(0.0, d_s, bs))
+    b0_p = float(np.interp(0.0, d_p, bp))
+
+    fig, ax = plt.subplots(figsize=(6.6, 4.2))
+    ax.axvspan(0.3, 1.5, color="0.88", zorder=0)
+    ax.semilogy(d_s, bs / b0_s, lw=1.8, color=SMALL, label="small magnet")
+    ax.semilogy(d_p, bp / b0_p, lw=1.8, color=PLATE, label="two plates")
+    ax.set_xlim(0, 2.0)
+    ax.set_ylim(0.03, 1.3)
+    ax.set_xlabel("depth below skin / cm")
+    ax.set_ylabel("|B| / |B| at skin")
+    ax.legend(frameon=False, fontsize=8)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+    print(f"relative (normalised to skin): skin small {b0_s:.1f} mT, plates {b0_p:.1f} mT")
+    for d in (0.6, 1.0, 1.5, 2.0):
+        print(f"  depth {d:.1f} cm: small {np.interp(d, d_s, bs / b0_s):.3f}"
+              f"  plates {np.interp(d, d_p, bp / b0_p):.3f}")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     fig_signal(OUT / "p1_signal.png")
     fig_field(OUT / "p2_field.png")
     fig_depth(OUT / "p3_depth.png")
     fig_spectrum(OUT / "p4_spectrum.png")
-    print(f"wrote {OUT}/p1_signal.png p2_field.png p3_depth.png p4_spectrum.png")
+    fig_relative(OUT / "p5_relative.png")
+    print(f"wrote {OUT}/p1_signal.png p2_field.png p3_depth.png p4_spectrum.png p5_relative.png")
 
 
 if __name__ == "__main__":
