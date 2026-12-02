@@ -94,6 +94,8 @@ def extend_below(x, y, B, gap=SKIN_GAP):
 
 # ---------------------------------------------------------------- 指标
 THRESHOLDS = (10, 20, 50, 100, 200)   # 绝对阈值 (mT)，两种配置用同一套便于比较
+VESSEL_DEPTHS = np.arange(0.8, 2.41, 0.1)   # 血管深度候选（从皮肤往内，cm）；只有 >= 0.8 cm 有实测
+VESSEL_XS = (0.0, 1.0)               # 血管横向偏离（cm）：0 = 正中，1 = 偏离 1 cm
 
 
 def field_metrics(name, x, y, B, mask, thresholds=THRESHOLDS, area_ref=None, mode="small"):
@@ -147,6 +149,47 @@ def reach_profile(dist, profile, thresholds=THRESHOLDS):
         ok = dist[profile >= thr]
         out[f"reach_ge{thr}mT_cm"] = float(ok.max()) if len(ok) else 0.0
     return out
+
+
+def vessel_table(xs, ys, Bs, xp, yp, Bp, ratio, p_ref):
+    """血管位置扫描：同一深度下两种配置在血管处的场强，以及"若信号 ∝ B^p，需要多大的 p"。
+
+    小磁铁：血管点 = (x_v, 皮肤深度 d)；平板：血管点 = (x_v, y = R_ARM - d)（从上表面往下量）。
+    返回 (rows, crossover_cm, depth_at_p_ref)。
+    """
+    rows = []
+    for xv in VESSEL_XS:
+        for d in VESSEL_DEPTHS:
+            bs = float(bilinear(xs, ys, Bs, xv, SKIN_GAP + d))
+            bp = float(bilinear(xp, yp, Bp, xv, R_ARM - d))
+            p_req = (float(np.log(ratio) / np.log(bp / bs))) if bp < bs else None
+            rows.append(dict(x_offset_cm=xv, depth_cm=round(float(d), 2),
+                             B_small_mT=round(bs, 1), B_plates_mT=round(bp, 1),
+                             ratio_plates_over_small=round(bp / bs, 4),
+                             required_p=round(p_req, 3) if p_req is not None else None))
+
+    def interp_cross(xv):
+        ds = np.array([r["depth_cm"] for r in rows if r["x_offset_cm"] == xv])
+        diff = np.array([r["B_small_mT"] - r["B_plates_mT"] for r in rows if r["x_offset_cm"] == xv])
+        idx = np.where(np.diff(np.sign(diff)) != 0)[0]
+        if not len(idx):
+            return None
+        i = idx[0]
+        return float(ds[i] + (ds[i + 1] - ds[i]) * diff[i] / (diff[i] - diff[i + 1]))
+
+    def interp_p(xv):
+        sel = [r for r in rows if r["x_offset_cm"] == xv and r["required_p"] is not None]
+        if len(sel) < 2:
+            return None
+        ds = np.array([r["depth_cm"] for r in sel])
+        ps = np.array([r["required_p"] for r in sel])
+        idx = np.where(np.diff(np.sign(ps - p_ref)) != 0)[0]
+        if not len(idx):
+            return None
+        i = idx[0]
+        return float(ds[i] + (ds[i + 1] - ds[i]) * (ps[i] - p_ref) / (ps[i] - ps[i + 1]))
+
+    return rows, interp_cross(0.0), interp_p(0.0)
 
 
 def scaling_exponent(mask_a, Ba, mask_b, Bb, area, ratio):
@@ -356,6 +399,53 @@ def verify_inputs(root, cfg):
     return bad
 
 
+def plot_vessel(rows, cross_cm, depth_at_p, p_star, path):
+    """血管位置：两种配置在血管处的场强随深度变化，以及"需要多大指数"才能解释实测比值。"""
+    fig, axes = plt.subplots(1, 2, figsize=(13.0, 4.8), sharex=True)
+
+    ax = axes[0]
+    for xv, ls, alpha in ((0.0, "-", 1.0), (1.0, "--", 0.55)):
+        sel = [r for r in rows if r["x_offset_cm"] == xv]
+        d = [r["depth_cm"] for r in sel]
+        ax.semilogy(d, [r["B_small_mT"] for r in sel], ls, color="C3", alpha=alpha,
+                    label=f"small magnet, on axis" if xv == 0 else "small magnet, x = 1 cm")
+        ax.semilogy(d, [r["B_plates_mT"] for r in sel], ls, color="C1", alpha=alpha,
+                    label="plates, on axis" if xv == 0 else "plates, x = 1 cm")
+    if cross_cm:
+        ax.axvline(cross_cm, color="0.4", lw=0.9, ls=":")
+        ax.text(cross_cm + 0.03, 300, f"they swap at\n{cross_cm:.2f} cm", fontsize=7, color="0.3")
+    ax.axvspan(0.8, 2.4, color="0.85", alpha=0.35)
+    ax.set_xlabel("vessel depth below the skin / cm")
+    ax.set_ylabel("|B| at the vessel (mT)")
+    ax.set_title("(a) field seen by a vessel at a given depth", fontsize=10)
+    ax.grid(alpha=0.3, which="both")
+    ax.legend(fontsize=7, loc="upper right")
+
+    ax = axes[1]
+    sel = [r for r in rows if r["x_offset_cm"] == 0.0 and r["required_p"] is not None]
+    d = np.array([r["depth_cm"] for r in sel])
+    p = np.array([r["required_p"] for r in sel])
+    ax.plot(d, p, "-o", ms=3, lw=1.3, color="C0",
+            label="p required to explain the measured 0.42")
+    ax.axhline(p_star, color="C3", ls="--", lw=1.0, label=f"p from the section model = {p_star:.2f}")
+    if depth_at_p:
+        ax.axvline(depth_at_p, color="C3", ls=":", lw=1.0)
+        ax.text(depth_at_p + 0.03, min(p.max(), 12) * 0.55,
+                f"agreement at\n{depth_at_p:.2f} cm", fontsize=7, color="C3")
+    ax.set_ylim(0, min(float(p.max()), 15))
+    ax.set_xlabel("vessel depth below the skin / cm")
+    ax.set_ylabel("required exponent p")
+    ax.set_title("(b) which vessel depth is consistent with which scaling", fontsize=10)
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=7, loc="upper left")
+
+    fig.suptitle("vessel position: a deep enough vessel cannot explain why the small magnet looks better",
+                 fontsize=9.5, y=0.99)
+    fig.tight_layout()
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser(description="磁场测量空间与场强-信号关系（2-D）")
     ap.add_argument("--ref", default=None, help="默认 ../ref")
@@ -430,6 +520,11 @@ def main():
     b_ratio_max = fm_plates["B_at_electrode"] / fm_small["B_at_electrode_lower_bound"]
     p_local_max = float(np.log(sig["p2p_ratio"]) / np.log(b_ratio_max))
 
+    # ---- 血管位置
+    vessel_rows, cross_cm, depth_at_p = vessel_table(xs2, ys2, Bs2, xp, yp, Bp,
+                                                     sig["p2p_ratio"], p_star)
+    vessel_tbl = {r["depth_cm"]: r for r in vessel_rows if r["x_offset_cm"] == 0.0}
+
     # ---- 敏感性：手臂半径与贴附间隙
     sens = dict(r=[], gap=[], p_star=[])
     for r in (1.8, 2.0, 2.2):
@@ -465,6 +560,11 @@ def main():
         w.writerow(["SNR", f"{sig['snr_small']:.2f}", f"{sig['snr_1212']:.2f}", ""])
         w.writerow(["fs/5 artifact p2p (counts)", f"{sig['art_small']:.2f}", f"{sig['art_1212']:.2f}", ""])
         w.writerow(["beat r", f"{sig['r_small']:.2f}", f"{sig['r_1212']:.2f}", ""])
+    with open(out / "vessel_position.csv", "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(vessel_rows[0]))
+        w.writeheader()
+        w.writerows(vessel_rows)
+
     with open(out / "scaling.csv", "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["quantity", "value"])
@@ -476,6 +576,10 @@ def main():
             w.writerow([f"p_star_{g.replace(' ', '_')}", f"{p_:.3f}"])
     summary = dict(sig=sig, p_star=p_star, q_star=q_star, sens=sens,
                    p_local_max=p_local_max,
+                   vessel=dict(crossover_depth_cm=cross_cm,
+                               depth_where_required_p_equals_p_star_cm=depth_at_p,
+                               p_star=p_star, p2p_ratio=sig["p2p_ratio"],
+                               rows=vessel_rows),
                    electrode=dict(small_lower_bound_mT=fm_small["B_at_electrode_lower_bound"],
                                   plates_mT=fm_plates["B_at_electrode"],
                                   ratio_upper_bound=b_ratio_max),
@@ -487,6 +591,7 @@ def main():
     plot_decay_small(xs2, ys2, Bs2, n_small, c_small, out / "fig3_decay_small.png")
     plot_decay_plates(xp, yp, Bp, out / "fig4_decay_plates.png")
     plot_scaling(sig, ps, f, p_star, sens, out / "fig5_scaling.png")
+    plot_vessel(vessel_rows, cross_cm, depth_at_p, p_star, out / "fig6_vessel.png")
 
     # ---- 控制台摘要
     print(f"arm model: r = {R_ARM} cm, skin gap = {SKIN_GAP} cm, plate gap = {PLATE_GAP} cm, "
@@ -510,6 +615,9 @@ def main():
     print(f"penetration  : small magnet 100/50/20 mT reach depth into tissue "
           f"{fm_small['depth_ge100mT_cm']:.1f}/{fm_small['depth_ge50mT_cm']:.1f}/"
           f"{fm_small['depth_ge20mT_cm']:.1f} cm; plates >= 50 mT through the whole arm")
+    print(f"vessel      : crossover depth (small = plates) {cross_cm:.2f} cm on axis; "
+          f"depth that reproduces p* = {depth_at_p:.2f} cm" if cross_cm and depth_at_p else
+          "vessel      : crossover not within the measured depth range")
     print(f"scaling      : p* = {p_star:.2f} (signal), q* = {q_star:.2f} (artifact), "
           f"p_local <= {p_local_max:.2f} (if only the electrode field mattered); "
           f"sensitivity p* = {[round(v, 2) for v in sens['p_star']]}")
@@ -518,7 +626,7 @@ def main():
           f"-> same-config artifact spread {sig['art_1212']:.1f}-{sig['art_small']:.1f} counts")
     print(f"wrote {out}/{{field_metrics.csv,signal_metrics.csv,scaling.csv,summary.json,"
           f"fig1_space_small.png,fig2_space_plates.png,fig3_decay_small.png,"
-          f"fig4_decay_plates.png,fig5_scaling.png}}")
+          f"fig4_decay_plates.png,fig5_scaling.png,fig6_vessel.png}}")
 
 
 if __name__ == "__main__":
