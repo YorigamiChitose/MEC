@@ -29,11 +29,12 @@ from matplotlib.colors import LogNorm
 
 R_ARM = 2.0          # 手臂半径 (cm)，青年男性前臂直径 ~4 cm
 SKIN_GAP = 0.2       # 小磁铁极面到皮肤的距离 (cm)：这段里夹着接触电极
-ELECTRODE_GAP = 0.1  # 接触电极在"磁铁—皮肤"间隙中间 (cm)；该处的场没有实测
+ELECTRODE_GAP = 0.1  # 接触电极在"磁铁—皮肤"间隙中间 (cm)
+MAGNET_HEIGHT = 1.0  # 26-12-02 场图的 z 是"木板上的高度"，磁铁本身占 0–1 cm，
+                     # 所以离磁铁表面的距离 d = z - 1（整幅场图下移 1 cm 才是对的）
 PLATE_GAP = 5.0      # 两平板间距 (cm)
 PLATE_W = 10.0       # 板宽 (cm, 沿 x，扫描只覆盖中央 5 cm)
 PLATE_L = 20.0       # 板长 (cm, 沿手臂方向 z)
-EXTRAP_MAX = 1.0     # 小磁铁场图实测起始高度 (cm)
 
 
 # ---------------------------------------------------------------- 读入
@@ -79,17 +80,14 @@ def arm_region_plates(x, y, r=R_ARM):
     return X ** 2 + Y ** 2 <= r ** 2
 
 
-def extend_below(x, y, B, gap=SKIN_GAP):
-    """把小磁铁场图向下补到 gap（实测从 EXTRAP_MAX 开始）。
+def to_face_distance(x, y, B):
+    """把 26-12-02 场图的 z（木板高度）换成"离磁铁表面的距离" d = z - MAGNET_HEIGHT。
 
-    z < 1 cm 段**不做幂律外推**：把 z = 1 cm 的值沿平面平移（clamp）作为保守下界。
-    幂律在 1–4 cm 上成立（n ≈ 2.5），外推到 0.2 cm 会给出 ~20 T 的荒谬值，不能用于积分。
+    磁铁高 1 cm，所以实测的第一行（z = 1 cm）就是磁铁表面，d = 0。
+    这样 0–0.2 cm 的电极/皮肤区间直接有实测，不再需要 clamp 或幂律外推。
     """
-    if gap >= y[0]:
-        return x, y, B
-    ynew = np.arange(gap, y[-1] + 1e-9, y[1] - y[0])
-    Bnew = np.vstack([np.repeat(B[:1], (ynew < y[0]).sum(), axis=0), B])
-    return x, ynew, Bnew
+    assert abs(y[0] - MAGNET_HEIGHT) < 1e-9, f"unexpected map origin z = {y[0]}"
+    return x, y - MAGNET_HEIGHT, B
 
 
 # ---------------------------------------------------------------- 指标
@@ -231,16 +229,17 @@ def plot_space_small(x, y, B, path):
             va="center", fontsize=8)
     ax.add_patch(plt.Rectangle((-4, 0.0), 8, SKIN_GAP, fc="0.35", alpha=0.45, ec="none"))
     ax.plot(0, ELECTRODE_GAP, "o", mfc="white", mec="C1", ms=7, mew=1.6)
-    ax.annotate("contact electrode\nfield NOT measured here\n(>= 406 mT, lower bound)",
-                (0, ELECTRODE_GAP), (-2.9, 1.15), color="C1", fontsize=7.5,
+    b_el = float(bilinear(x, y, B, 0.0, ELECTRODE_GAP))
+    ax.annotate(f"contact electrode\n{b_el:.0f} mT at 0.1 cm\n(interpolated between rows)",
+                (0, ELECTRODE_GAP), (-3.05, 1.15), color="C1", fontsize=7.5,
                 arrowprops=dict(arrowstyle="->", color="C1", lw=0.9))
 
     # 实测区是磁铁另一面的空气场，按磁铁对称性当作组织内深度分布使用
     ax.annotate("measured in air on the opposite face;\nused as a symmetry proxy for tissue depth",
                 (1.6, 6.6), (-3.9, 7.4), color="white", fontsize=7,
                 arrowprops=dict(arrowstyle="->", color="white", lw=0.8))
-    ax.plot(0, 1.0, "o", mfc="none", mec="white", ms=8)
-    ax.annotate("406 mT at 1 cm", (0, 1.0), (0.55, 2.35), color="white", fontsize=8,
+    ax.plot(0, 0.0, "o", mfc="none", mec="white", ms=8)
+    ax.annotate("406 mT at the magnet face", (0, 0.0), (0.55, 1.5), color="white", fontsize=8,
                 arrowprops=dict(arrowstyle="->", color="white", lw=0.8))
     ax.set_xlim(x.min(), x.max())
     ax.set_ylim(-1.1, min(y.max(), cz + R_ARM + 0.8))
@@ -290,25 +289,22 @@ def plot_space_plates(x, y, B, path):
 def plot_decay_small(x, y, B, n, c, path):
     """小磁铁：一张图只讲"场强随距离掉得多快"，并明确标出哪段不是实测。"""
     k = int(np.argmin(np.abs(x)))
-    meas = y >= EXTRAP_MAX
+    meas = np.ones_like(y, dtype=bool)
     fig, ax = plt.subplots(figsize=(8.6, 5.2))
     ax.loglog(y[meas], B[meas, k], "o-", ms=3, lw=1.3, color="C3", label="measured (z >= 1 cm)")
-    ax.loglog(y[~meas], B[~meas, k], ":", lw=1.6, color="C0",
-              label="clamped lower bound (z < 1 cm, not measured)")
-    fit = (y >= 1.0) & (y <= 4.0)
+    fit = (y >= 0.3) & (y <= 3.0)
     ax.loglog(y[fit], c * y[fit] ** (-n), "--", lw=1.0, color="0.35",
-              label=f"power-law fit over 1-4 cm: |B| ~ d^-{n:.2f}")
+              label=f"power-law fit over 0.3-3 cm: |B| ~ d^-{n:.2f}")
     for thr in (100, 50, 20):
         ok = y[B[:, k] >= thr]
         if len(ok):
             ax.axvline(ok.max(), color="0.6", lw=0.7, ls=":")
             ax.text(ok.max(), 2.0, f"{thr} mT @ {ok.max():.1f} cm", rotation=90,
                     fontsize=7, ha="right", va="bottom", color="0.35")
-    ax.axvspan(y.min(), EXTRAP_MAX, color="C0", alpha=0.10)
-    ax.annotate("extrapolating the power law to 0.2 cm\nwould predict ~2x10^4 mT: unphysical,\nso it is NOT used",
-                (0.2, 4000), (1.5, 6000), fontsize=7, color="0.25",
+    ax.annotate("map origin = magnet face,\nso d = 0 is the measured first row",
+                (0.05, 380), (0.6, 900), fontsize=7, color="0.25",
                 arrowprops=dict(arrowstyle="->", color="0.25", lw=0.7))
-    ax.set_ylim(0.8, 2e4)
+    ax.set_ylim(0.8, 1.2e3)
     ax.set_xlabel("distance above the magnet face / cm")
     ax.set_ylabel("|B| (mT)")
     ax.set_title("fig 3  small magnet: the field dies off within 2-4 cm", fontsize=11)
@@ -370,7 +366,7 @@ def plot_scaling(sig, ps, f, p_star, sens, path):
     ax.grid(alpha=0.3)
 
     ax = fig.add_subplot(gs[0, 2])
-    names = [f"r_arm={r}" for r in sens["r"]] + [str(g) for g in sens["gap"]]
+    names = [f"r_arm={r}" for r in sens["r"]] + ["row-hold d<1"]
     vals = sens["p_star"]
     ax.bar(range(len(vals)), vals, color="C2")
     ax.set_xticks(range(len(vals)), names, rotation=30, fontsize=7)
@@ -466,30 +462,22 @@ def main():
     xs, ys, Bs = load_grid(ref / "mag_small" / "field_fitted.csv")
     xp, yp, Bp = load_grid(ref / "mag_plates" / "field_fitted.csv")
 
-    # ---- 测量空间（小磁铁：向下外推到皮肤；平板：原网格）
-    n_small, c_small = decay_exponent(xs, ys, Bs)
-    xs2, ys2, Bs2 = extend_below(xs, ys, Bs)
+    # ---- 测量空间（小磁铁：场图整体下移 1 cm，d = z - 1 为离表面距离）
+    xs2, ys2, Bs2 = to_face_distance(xs, ys, Bs)
+    n_small, c_small = decay_exponent(xs2, ys2, Bs2, xt=0.0, lo=0.3, hi=3.0)
     mask_s = arm_region_small(xs2, ys2)
     mask_p = arm_region_plates(xp, yp)
     area = (xs2[1] - xs2[0]) * (ys2[1] - ys2[0])
 
-    # 小磁铁：z < 1 cm 没有实测，覆盖率只在有数据的区域上统计（分母仍是整个手臂截面）
-    Xs2, Ys2 = np.meshgrid(xs2, ys2)
-    mask_s_meas = mask_s & (Ys2 >= EXTRAP_MAX)
-    fm_small = field_metrics("small_magnet", xs2, ys2, Bs2, mask_s_meas,
-                             area_ref=mask_s.sum() * area, mode="small")
+    fm_small = field_metrics("small_magnet", xs2, ys2, Bs2, mask_s, mode="small")
     fm_plates = field_metrics("two_plates", xp, yp, Bp, mask_p, mode="plates")
     fm_small["decay_exponent"] = n_small
-    kx = int(np.argmin(np.abs(xs2)))
     fm_small.update(reach_profile(ys2, Bs2[:, int(np.argmin(np.abs(xs2)))]))
-    fm_small["B_at_1cm"] = float(bilinear(xs, ys, Bs, 0.0, EXTRAP_MAX))
-    fm_small["B_at_skin_clamped"] = float(bilinear(xs2, ys2, Bs2, 0.0, SKIN_GAP))
-    fm_small["near_field_measured"] = False
-    fm_small["coverage_normalised_by"] = "full arm cross-section; only z >= 1 cm enters the numerator"
+    fm_small["B_at_face"] = float(bilinear(xs2, ys2, Bs2, 0.0, 0.0))
+    fm_small["B_at_skin"] = float(bilinear(xs2, ys2, Bs2, 0.0, SKIN_GAP))
     fm_plates["B_at_arm_surface"] = float(bilinear(xp, yp, Bp, 0.0, R_ARM))
     fm_plates["B_at_electrode"] = fm_plates["B_at_arm_surface"]        # 电极在手臂正上方皮肤
-    fm_small["B_at_electrode"] = None                                  # 间隙内未测
-    fm_small["B_at_electrode_lower_bound"] = fm_small["B_at_1cm"]      # 只能给下界
+    fm_small["B_at_electrode"] = float(bilinear(xs2, ys2, Bs2, 0.0, ELECTRODE_GAP))
     kp = int(np.argmin(np.abs(xp)))
     fm_plates.update(reach_profile(np.abs(yp), Bp[:, kp]))
     fm_plates.pop("reach_ge10mT_cm", None) if False else None
@@ -510,32 +498,39 @@ def main():
     sig["snr_ratio"] = sig["snr_plates"] / sig["snr_small"]
     sig["art_ratio"] = sig["art_plates"] / sig["art_small"]
 
-    # 只用两边都有实测的区域做标定（小磁铁 z >= 1 cm），避免近场假设污染指数
-    Bs_arm = Bs2[mask_s_meas]
+    # 两边都覆盖整个手臂截面（小磁铁场图下移后 0–0.2 cm 也有实测），直接积分
+    Bs_arm = Bs2[mask_s]
     Bp_arm = Bp[mask_p]
-    p_star, ps, f = scaling_exponent(mask_s_meas, Bs_arm, mask_p, Bp_arm, area, sig["p2p_ratio"])
-    q_star, _, _ = scaling_exponent(mask_s_meas, Bs_arm, mask_p, Bp_arm, area, sig["art_ratio"])
-    p_clamp, _, _ = scaling_exponent(mask_s, Bs2[mask_s], mask_p, Bp_arm, area, sig["p2p_ratio"])
-    # 若只按"电极处局部场"解释：小磁铁电极场仅是下界 → 得到 p_local 的上界
-    b_ratio_max = fm_plates["B_at_electrode"] / fm_small["B_at_electrode_lower_bound"]
-    p_local_max = float(np.log(sig["p2p_ratio"]) / np.log(b_ratio_max))
+    p_star, ps, f = scaling_exponent(mask_s, Bs_arm, mask_p, Bp_arm, area, sig["p2p_ratio"])
+    q_star, _, _ = scaling_exponent(mask_s, Bs_arm, mask_p, Bp_arm, area, sig["art_ratio"])
+    # 若只按"电极处局部场"解释（现在两边都实测）
+    b_ratio = fm_plates["B_at_electrode"] / fm_small["B_at_electrode"]
+    p_local = float(np.log(sig["p2p_ratio"]) / np.log(b_ratio))
 
     # ---- 血管位置
     vessel_rows, cross_cm, depth_at_p = vessel_table(xs2, ys2, Bs2, xp, yp, Bp,
                                                      sig["p2p_ratio"], p_star)
     vessel_tbl = {r["depth_cm"]: r for r in vessel_rows if r["x_offset_cm"] == 0.0}
 
-    # ---- 敏感性：手臂半径与贴附间隙
+    # ---- 敏感性：手臂半径、以及"首行以下用行保持（不信任插值）"
+    row = Bs2[int(np.argmin(np.abs(ys2 - 1.0)))]
+    Bs_ns = Bs2.copy()
+    below = ys2 < 1.0
+    for j in range(Bs_ns.shape[1]):
+        Bs_ns[below, j] = row[j]
+    p_ns, _, _ = scaling_exponent(mask_s, Bs_ns[mask_s], mask_p, Bp_arm, area, sig["p2p_ratio"])
+
+    # ---- 敏感性：手臂半径
     sens = dict(r=[], gap=[], p_star=[])
     for r in (1.8, 2.0, 2.2):
-        ms = arm_region_small(xs2, ys2, r=r) & (Ys2 >= EXTRAP_MAX)
+        ms = arm_region_small(xs2, ys2, r=r)
         mp = arm_region_plates(xp, yp, r=r)
         p_, _, _ = scaling_exponent(ms, Bs2[ms], mp, Bp[mp], area, sig["p2p_ratio"])
         sens["r"].append(r)
         sens["p_star"].append(p_)
     base = len(sens["p_star"])
-    sens["gap"].append("near-field clamped")
-    sens["p_star"].append(p_clamp)
+    sens["gap"].append("row-hold d<1 cm")
+    sens["p_star"].append(p_ns)
 
     # ---- 落盘
     with open(out / "field_metrics.csv", "w", newline="") as fh:
@@ -575,14 +570,14 @@ def main():
         for g, p_ in zip(sens["gap"], sens["p_star"][base:]):
             w.writerow([f"p_star_{g.replace(' ', '_')}", f"{p_:.3f}"])
     summary = dict(sig=sig, p_star=p_star, q_star=q_star, sens=sens,
-                   p_local_max=p_local_max,
+                   p_local=p_local,
                    vessel=dict(crossover_depth_cm=cross_cm,
                                depth_where_required_p_equals_p_star_cm=depth_at_p,
                                p_star=p_star, p2p_ratio=sig["p2p_ratio"],
                                rows=vessel_rows),
-                   electrode=dict(small_lower_bound_mT=fm_small["B_at_electrode_lower_bound"],
+                   electrode=dict(small_mT=fm_small["B_at_electrode"],
                                   plates_mT=fm_plates["B_at_electrode"],
-                                  ratio_upper_bound=b_ratio_max),
+                                  ratio=b_ratio),
                    field=dict(small=fm_small, plates=fm_plates))
     (out / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False) + "\n")
 
@@ -596,8 +591,9 @@ def main():
     # ---- 控制台摘要
     print(f"arm model: r = {R_ARM} cm, skin gap = {SKIN_GAP} cm, plate gap = {PLATE_GAP} cm, "
           f"plate face {PLATE_W}x{PLATE_L} cm (scan covers {xp.max() - xp.min():.1f} of {PLATE_W} cm width; 2-D only)")
-    print(f"small magnet : B(1 cm) = {fm_small['B_at_1cm']:.0f} mT (z < 1 cm not measured, clamped), "
-          f"decay n = {n_small:.2f}, arm-mean B = {fm_small['B_arm_mean']:.0f} mT")
+    print(f"small magnet : B(face) = {fm_small['B_at_face']:.0f} mT, B(skin, 0.2 cm) = "
+          f"{fm_small['B_at_skin']:.0f} mT, decay n = {n_small:.2f} (0.3-3 cm), "
+          f"arm-mean B = {fm_small['B_arm_mean']:.0f} mT")
     print(f"             : reach along axis >= 20/50/100 mT -> "
           f"{fm_small['reach_ge20mT_cm']:.1f}/{fm_small['reach_ge50mT_cm']:.1f}/"
           f"{fm_small['reach_ge100mT_cm']:.1f} cm; arm-area coverage >= 20/50 mT -> "
@@ -610,8 +606,8 @@ def main():
           f"({sig['p2p_ratio'] * 100:.0f} %), SNR {sig['snr_small']:.2f} -> {sig['snr_plates']:.2f} "
           f"({sig['snr_ratio'] * 100:.0f} %), artifact {sig['art_small']:.1f} -> {sig['art_plates']:.1f} "
           f"({sig['art_ratio'] * 100:.0f} %)")
-    print(f"electrodes   : small magnet >= {fm_small['B_at_electrode_lower_bound']:.0f} mT (in the gap, unmeasured) | "
-          f"plates {fm_plates['B_at_electrode']:.1f} mT (top skin) -> ratio <= {b_ratio_max:.3f}")
+    print(f"electrodes   : small magnet {fm_small['B_at_electrode']:.0f} mT (in the 0.2 cm gap) | "
+          f"plates {fm_plates['B_at_electrode']:.1f} mT (top skin) -> ratio {b_ratio:.3f}")
     print(f"penetration  : small magnet 100/50/20 mT reach depth into tissue "
           f"{fm_small['depth_ge100mT_cm']:.1f}/{fm_small['depth_ge50mT_cm']:.1f}/"
           f"{fm_small['depth_ge20mT_cm']:.1f} cm; plates >= 50 mT through the whole arm")
@@ -619,7 +615,7 @@ def main():
           f"depth that reproduces p* = {depth_at_p:.2f} cm" if cross_cm and depth_at_p else
           "vessel      : crossover not within the measured depth range")
     print(f"scaling      : p* = {p_star:.2f} (signal), q* = {q_star:.2f} (artifact), "
-          f"p_local <= {p_local_max:.2f} (if only the electrode field mattered); "
+          f"p_local = {p_local:.2f} (if only the electrode field mattered); "
           f"sensitivity p* = {[round(v, 2) for v in sens['p_star']]}")
     print(f"appendix 11-12 (same magnet, poor): p2p {sig['p2p_1212']:.1f}, "
           f"SNR {sig['snr_1212']:.2f}, artifact {sig['art_1212']:.1f} "
