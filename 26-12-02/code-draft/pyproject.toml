@@ -1,0 +1,10 @@
+[project]
+name = "magnet-field-fit"
+version = "0.1.0"
+description = "Fit the measured |B| field of a magnet on the z0x plane and render it"
+requires-python = ">=3.13"
+dependencies = [
+    "numpy",
+    "scipy",
+    "matplotlib",
+]
