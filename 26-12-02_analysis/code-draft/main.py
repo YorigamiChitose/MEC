@@ -28,7 +28,8 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import LogNorm
 
 R_ARM = 2.0          # 手臂半径 (cm)，青年男性前臂直径 ~4 cm
-SKIN_GAP = 0.2       # 小磁铁极面到皮肤的距离 (cm)
+SKIN_GAP = 0.2       # 小磁铁极面到皮肤的距离 (cm)：这段里夹着接触电极
+ELECTRODE_GAP = 0.1  # 接触电极在"磁铁—皮肤"间隙中间 (cm)；该处的场没有实测
 PLATE_GAP = 5.0      # 两平板间距 (cm)
 PLATE_W = 10.0       # 板宽 (cm, 沿 x，扫描只覆盖中央 5 cm)
 PLATE_L = 20.0       # 板长 (cm, 沿手臂方向 z)
@@ -64,9 +65,12 @@ def decay_exponent(x, y, B, xt=0.0, lo=1.0, hi=4.0):
 
 # ---------------------------------------------------------------- 几何
 def arm_region_small(x, y, r=R_ARM, gap=SKIN_GAP):
-    """小磁铁：手臂在皮肤上方 → 半圆盘 (x² + (z-gap)² ≤ r², z ≥ gap)。"""
+    """小磁铁：磁铁在手臂外面，手臂是**与皮肤相切的整圆截面**（圆心在皮肤下 r 处）。
+
+    截面：x² + (z - (gap + r))² ≤ r²，且 z ≥ gap（皮肤以下才是组织）。
+    """
     X, Y = np.meshgrid(x, y)
-    return (X ** 2 + (Y - gap) ** 2 <= r ** 2) & (Y >= gap)
+    return (X ** 2 + (Y - (gap + r)) ** 2 <= r ** 2) & (Y >= gap)
 
 
 def arm_region_plates(x, y, r=R_ARM):
@@ -92,7 +96,7 @@ def extend_below(x, y, B, gap=SKIN_GAP):
 THRESHOLDS = (10, 20, 50, 100, 200)   # 绝对阈值 (mT)，两种配置用同一套便于比较
 
 
-def field_metrics(name, x, y, B, mask, thresholds=THRESHOLDS, area_ref=None):
+def field_metrics(name, x, y, B, mask, thresholds=THRESHOLDS, area_ref=None, mode="small"):
     """测量空间指标：绝对阈值下的面积/覆盖、均值、场强积分、梯度。
 
     mask 只覆盖"有实测数据的区域"；area_ref 给覆盖率的分母（默认 = mask 面积）。
@@ -112,6 +116,21 @@ def field_metrics(name, x, y, B, mask, thresholds=THRESHOLDS, area_ref=None):
         m = mask & (B >= thr)
         out[f"coverage_ge{thr}mT"] = float(m.sum() * area / A_ref)
         out[f"area_ge{thr}mT_cm2"] = float(m.sum() * area)
+    # 从皮肤往组织内部的穿透深度：|B| 仍 >= 阈值的最大深度（cm）
+    depth = {}
+    kx0 = int(np.argmin(np.abs(x)))
+    if mode == "small":
+        zs = y - SKIN_GAP                     # 深度从皮肤算起
+        prof = B[:, kx0]
+    else:
+        zs = np.abs(y)
+        prof = B[:, kx0]
+    cap = 2 * R_ARM if mode == "small" else R_ARM
+    for thr in thresholds:
+        ok = zs[(prof >= thr) & (zs <= cap)]
+        depth[f"depth_ge{thr}mT_cm"] = float(ok.max()) if len(ok) else 0.0
+    out.update(depth)
+
     gy, gx = np.gradient(B, dy, dx)
     g = np.hypot(gx, gy)[mask]
     out["grad_mean_mT_per_cm"] = float(g.mean())
@@ -147,30 +166,45 @@ def scaling_exponent(mask_a, Ba, mask_b, Bb, area, ratio):
 
 # ---------------------------------------------------------------- 图
 def plot_space_small(x, y, B, path):
-    """小磁铁：一张图只讲"场强集中在哪里、能伸多远"。"""
-    fig, ax = plt.subplots(figsize=(7.6, 6.4))
+    """小磁铁：磁铁在手臂**外面**，接触电极夹在磁铁与皮肤之间。"""
+    fig, ax = plt.subplots(figsize=(8.0, 6.6))
     cf = ax.pcolormesh(x, y, B, cmap="inferno", norm=LogNorm(vmin=max(B.min(), 1.0), vmax=B.max()),
                        shading="auto")
     for thr, ls in zip((200, 100, 50, 20), ("-", "--", "-.", ":")):
         cs = ax.contour(x, y, B, levels=[thr], colors="white", linewidths=0.9, linestyles=ls)
         ax.clabel(cs, fmt=lambda v: f"{v:.0f} mT", fontsize=7, colors="white")
-    th = np.linspace(0, np.pi, 200)
-    ax.plot(R_ARM * np.cos(th), SKIN_GAP + R_ARM * np.sin(th), color="C0", lw=1.8,
-            label=f"arm cross-section (r = {R_ARM} cm)")
-    ax.axhline(SKIN_GAP, color="C0", lw=1.0, ls="--")
-    ax.axhspan(1e-9, EXTRAP_MAX, color="C0", alpha=0.10)
-    ax.text(-3.7, 0.55, "z < 1 cm: not measured", color="C0", fontsize=7)
+
+    # 手臂组织：与皮肤相切的整圆截面（磁铁在圆外）
+    th = np.linspace(0, 2 * np.pi, 300)
+    cz = SKIN_GAP + R_ARM
+    ax.plot(R_ARM * np.cos(th), cz + R_ARM * np.sin(th), color="C0", lw=1.8,
+            label=f"arm cross-section, r = {R_ARM} cm (magnet stays outside)")
+    ax.axhline(SKIN_GAP, color="C0", lw=1.4)
+    ax.text(2.15, SKIN_GAP + 0.12, "skin surface", color="C0", fontsize=7)
+
+    # 磁铁（在手臂外面）与 0.2 cm 间隙（电极所在）
     ax.add_patch(plt.Rectangle((-1.0, -1.0), 2.0, 1.0, fc="0.25", ec="white"))
-    ax.text(0, -0.5, "magnet 1x2x2 cm", color="white", ha="center", va="center", fontsize=8)
+    ax.text(0, -0.5, "magnet 1x2x2 cm\n(outside the arm)", color="white", ha="center",
+            va="center", fontsize=8)
+    ax.add_patch(plt.Rectangle((-4, 0.0), 8, SKIN_GAP, fc="0.35", alpha=0.45, ec="none"))
+    ax.plot(0, ELECTRODE_GAP, "o", mfc="white", mec="C1", ms=7, mew=1.6)
+    ax.annotate("contact electrode\nfield NOT measured here\n(>= 406 mT, lower bound)",
+                (0, ELECTRODE_GAP), (-2.9, 1.15), color="C1", fontsize=7.5,
+                arrowprops=dict(arrowstyle="->", color="C1", lw=0.9))
+
+    # 实测区是磁铁另一面的空气场，按磁铁对称性当作组织内深度分布使用
+    ax.annotate("measured in air on the opposite face;\nused as a symmetry proxy for tissue depth",
+                (1.6, 6.6), (-3.9, 7.4), color="white", fontsize=7,
+                arrowprops=dict(arrowstyle="->", color="white", lw=0.8))
     ax.plot(0, 1.0, "o", mfc="none", mec="white", ms=8)
-    ax.annotate("406 mT at z = 1 cm", (0, 1.0), (0.7, 2.6), color="white", fontsize=8,
+    ax.annotate("406 mT at 1 cm", (0, 1.0), (0.55, 2.35), color="white", fontsize=8,
                 arrowprops=dict(arrowstyle="->", color="white", lw=0.8))
     ax.set_xlim(x.min(), x.max())
-    ax.set_ylim(-1.1, y.max())
+    ax.set_ylim(-1.1, min(y.max(), cz + R_ARM + 0.8))
     ax.set_xlabel("x / cm  (across the magnet)")
-    ax.set_ylabel("z / cm  (distance above the magnet face)")
-    ax.set_title("fig 1  small magnet on skin: where the field actually is", fontsize=11)
-    ax.legend(fontsize=8, loc="upper right")
+    ax.set_ylabel("z / cm  (0 = magnet face, towards the arm)")
+    ax.set_title("fig 1  small magnet outside the arm, electrode in the 0.2 cm gap", fontsize=10.5)
+    ax.legend(fontsize=7.5, loc="upper right")
     fig.colorbar(cf, ax=ax, label="|B| (mT)")
     fig.tight_layout()
     fig.savefig(path, dpi=300, bbox_inches="tight")
@@ -192,15 +226,18 @@ def plot_space_plates(x, y, B, path):
     for yb in (-PLATE_GAP / 2, PLATE_GAP / 2):
         ax.axhline(yb, color="white", lw=2.2)
         ax.text(x.min() + 0.15, yb - 0.28, "plate surface", color="white", fontsize=7)
+    ax.plot(0, R_ARM, "o", mfc="white", mec="C1", ms=7, mew=1.6)
+    ax.annotate("measurement electrode\nat the top skin (59.4 mT)", (0, R_ARM), (0.55, 1.05),
+                color="C1", fontsize=7.5, arrowprops=dict(arrowstyle="->", color="C1", lw=0.9))
     ax.annotate(f"{B.min():.1f}-{B.max():.1f} mT\nover the whole gap", (0, 0),
                 (-2.4, 1.6), color="white", fontsize=8,
                 arrowprops=dict(arrowstyle="->", color="white", lw=0.8))
     ax.set_xlim(x.min(), x.max())
-    ax.set_ylim(y.min(), y.max())
+    ax.set_ylim(y.min() - 0.05, y.max() + 0.05)
     ax.set_xlabel("x / cm  (across the plate width; scanned centre 5 of 10 cm)")
     ax.set_ylabel("y / cm  (between the two plates)")
     ax.set_title("fig 2  two plates 5 cm apart: a weak but almost flat field", fontsize=11)
-    ax.legend(fontsize=8, loc="upper right")
+    ax.legend(fontsize=8, loc="lower left")
     fig.colorbar(cf, ax=ax, label="|B| (mT)")
     fig.tight_layout()
     fig.savefig(path, dpi=300, bbox_inches="tight")
@@ -350,8 +387,8 @@ def main():
     Xs2, Ys2 = np.meshgrid(xs2, ys2)
     mask_s_meas = mask_s & (Ys2 >= EXTRAP_MAX)
     fm_small = field_metrics("small_magnet", xs2, ys2, Bs2, mask_s_meas,
-                             area_ref=mask_s.sum() * area)
-    fm_plates = field_metrics("two_plates", xp, yp, Bp, mask_p)
+                             area_ref=mask_s.sum() * area, mode="small")
+    fm_plates = field_metrics("two_plates", xp, yp, Bp, mask_p, mode="plates")
     fm_small["decay_exponent"] = n_small
     kx = int(np.argmin(np.abs(xs2)))
     fm_small.update(reach_profile(ys2, Bs2[:, int(np.argmin(np.abs(xs2)))]))
@@ -360,6 +397,9 @@ def main():
     fm_small["near_field_measured"] = False
     fm_small["coverage_normalised_by"] = "full arm cross-section; only z >= 1 cm enters the numerator"
     fm_plates["B_at_arm_surface"] = float(bilinear(xp, yp, Bp, 0.0, R_ARM))
+    fm_plates["B_at_electrode"] = fm_plates["B_at_arm_surface"]        # 电极在手臂正上方皮肤
+    fm_small["B_at_electrode"] = None                                  # 间隙内未测
+    fm_small["B_at_electrode_lower_bound"] = fm_small["B_at_1cm"]      # 只能给下界
     kp = int(np.argmin(np.abs(xp)))
     fm_plates.update(reach_profile(np.abs(yp), Bp[:, kp]))
     fm_plates.pop("reach_ge10mT_cm", None) if False else None
@@ -386,6 +426,9 @@ def main():
     p_star, ps, f = scaling_exponent(mask_s_meas, Bs_arm, mask_p, Bp_arm, area, sig["p2p_ratio"])
     q_star, _, _ = scaling_exponent(mask_s_meas, Bs_arm, mask_p, Bp_arm, area, sig["art_ratio"])
     p_clamp, _, _ = scaling_exponent(mask_s, Bs2[mask_s], mask_p, Bp_arm, area, sig["p2p_ratio"])
+    # 若只按"电极处局部场"解释：小磁铁电极场仅是下界 → 得到 p_local 的上界
+    b_ratio_max = fm_plates["B_at_electrode"] / fm_small["B_at_electrode_lower_bound"]
+    p_local_max = float(np.log(sig["p2p_ratio"]) / np.log(b_ratio_max))
 
     # ---- 敏感性：手臂半径与贴附间隙
     sens = dict(r=[], gap=[], p_star=[])
@@ -432,6 +475,10 @@ def main():
         for g, p_ in zip(sens["gap"], sens["p_star"][base:]):
             w.writerow([f"p_star_{g.replace(' ', '_')}", f"{p_:.3f}"])
     summary = dict(sig=sig, p_star=p_star, q_star=q_star, sens=sens,
+                   p_local_max=p_local_max,
+                   electrode=dict(small_lower_bound_mT=fm_small["B_at_electrode_lower_bound"],
+                                  plates_mT=fm_plates["B_at_electrode"],
+                                  ratio_upper_bound=b_ratio_max),
                    field=dict(small=fm_small, plates=fm_plates))
     (out / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False) + "\n")
 
@@ -458,7 +505,13 @@ def main():
           f"({sig['p2p_ratio'] * 100:.0f} %), SNR {sig['snr_small']:.2f} -> {sig['snr_plates']:.2f} "
           f"({sig['snr_ratio'] * 100:.0f} %), artifact {sig['art_small']:.1f} -> {sig['art_plates']:.1f} "
           f"({sig['art_ratio'] * 100:.0f} %)")
-    print(f"scaling      : p* = {p_star:.2f} (signal), q* = {q_star:.2f} (artifact); "
+    print(f"electrodes   : small magnet >= {fm_small['B_at_electrode_lower_bound']:.0f} mT (in the gap, unmeasured) | "
+          f"plates {fm_plates['B_at_electrode']:.1f} mT (top skin) -> ratio <= {b_ratio_max:.3f}")
+    print(f"penetration  : small magnet 100/50/20 mT reach depth into tissue "
+          f"{fm_small['depth_ge100mT_cm']:.1f}/{fm_small['depth_ge50mT_cm']:.1f}/"
+          f"{fm_small['depth_ge20mT_cm']:.1f} cm; plates >= 50 mT through the whole arm")
+    print(f"scaling      : p* = {p_star:.2f} (signal), q* = {q_star:.2f} (artifact), "
+          f"p_local <= {p_local_max:.2f} (if only the electrode field mattered); "
           f"sensitivity p* = {[round(v, 2) for v in sens['p_star']]}")
     print(f"appendix 11-12 (same magnet, poor): p2p {sig['p2p_1212']:.1f}, "
           f"SNR {sig['snr_1212']:.2f}, artifact {sig['art_1212']:.1f} "
