@@ -1,0 +1,14 @@
+# 26-11-15 实验入口。只从仓库根通过顶层 just 调用：
+#   just run 26-11-15 [--args]    → 本文件 run
+#   just clean 26-11-15           → 本文件 clean
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# 运行本实验入口脚本（参数透传），使用仓库根共享虚拟环境
+run *args:
+    cd {{justfile_directory()}}/code-draft && uv run --project {{justfile_directory()}}/.. python main.py {{args}}
+
+# 清掉本实验的生成物与缓存
+clean:
+    rm -rf {{justfile_directory()}}/code-draft/output {{justfile_directory()}}/code-final/output
+    find {{justfile_directory()}} -name __pycache__ -type d -prune -exec rm -rf {} +
+    @echo "cleaned {{justfile_directory()}}"
