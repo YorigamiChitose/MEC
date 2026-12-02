@@ -40,7 +40,7 @@
               fish) just --completions fish | source ;;
             esac
             echo "MEC devshell | $(python3 --version) | uv $(uv --version)"
-            echo "日常: just sync（任意位置，共享根 .venv）| cd <yy-mm-dd>/code-draft && just run --plot"
+            echo "日常: just sync | just run 26-12-02 --plot | just clean-all"
           '';
         };
       });
