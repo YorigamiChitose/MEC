@@ -66,17 +66,12 @@ def fig_signal(path):
     plt.close(fig)
 
 
-def fig_field(path):
-    """图 2：两幅场图（同一对数色标）+ 等值线 + 手臂圆框。"""
+def fig_field_small(path):
+    """图 2a：小磁铁的场分布（对数色标 20–400 mT）+ 等值线 + 手臂圆框。"""
     xs, ys, Bs = load_field(REF / "mag_small" / "field_fitted.csv")
-    xp, yp, Bp = load_field(REF / "mag_plates" / "field_fitted.csv")
-    zs = ys - MAGNET_H                      # 换成离磁铁表面的距离
-
-    fig, axes = plt.subplots(1, 2, figsize=(10.2, 4.6))
-
-    ax = axes[0]
-    cf0 = ax.pcolormesh(xs, zs, Bs, cmap="inferno", norm=LogNorm(vmin=20, vmax=400), shading="auto")
-    fig.colorbar(cf0, ax=ax, label="|B| (mT)")
+    zs = ys - MAGNET_H                       # 离磁铁表面的距离
+    fig, ax = plt.subplots(figsize=(5.4, 4.6))
+    cf = ax.pcolormesh(xs, zs, Bs, cmap="inferno", norm=LogNorm(vmin=20, vmax=400), shading="auto")
     ax.contour(xs, zs, Bs, levels=[50, 100, 200], colors="white", linewidths=0.6)
     th = np.linspace(0, 2 * np.pi, 300)
     ax.plot(R_ARM * np.cos(th), SKIN_GAP + R_ARM + R_ARM * np.sin(th), color="cyan", lw=1.3)
@@ -85,18 +80,26 @@ def fig_field(path):
     ax.set_aspect("equal")
     ax.set_xlabel("x / cm")
     ax.set_ylabel("distance above magnet / cm")
+    fig.colorbar(cf, ax=ax, label="|B| (mT)")
+    fig.tight_layout()
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
 
-    ax = axes[1]
-    cf1 = ax.pcolormesh(xp, yp, Bp, cmap="inferno", shading="auto")
-    fig.colorbar(cf1, ax=ax, label="|B| (mT)")
+
+def fig_field_plates(path):
+    """图 2b：平板间隙的场分布（线性色标 54–62 mT）+ 等值线 + 手臂圆框。"""
+    xp, yp, Bp = load_field(REF / "mag_plates" / "field_fitted.csv")
+    fig, ax = plt.subplots(figsize=(5.4, 4.8))
+    cf = ax.pcolormesh(xp, yp, Bp, cmap="inferno", shading="auto")
     ax.contour(xp, yp, Bp, levels=[56, 58, 60], colors="white", linewidths=0.6)
+    th = np.linspace(0, 2 * np.pi, 300)
     ax.plot(R_ARM * np.cos(th), R_ARM * np.sin(th), color="cyan", lw=1.3)
     ax.set_xlim(xp.min(), xp.max())
     ax.set_ylim(yp.min(), yp.max())
     ax.set_aspect("equal")
     ax.set_xlabel("x / cm")
     ax.set_ylabel("y / cm")
-
+    fig.colorbar(cf, ax=ax, label="|B| (mT)")
     fig.tight_layout()
     fig.savefig(path, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -192,11 +195,13 @@ def fig_relative(path):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     fig_signal(OUT / "p1_signal.png")
-    fig_field(OUT / "p2_field.png")
+    fig_field_small(OUT / "p2a_field_small.png")
+    fig_field_plates(OUT / "p2b_field_plates.png")
     fig_depth(OUT / "p3_depth.png")
     fig_spectrum(OUT / "p4_spectrum.png")
     fig_relative(OUT / "p5_relative.png")
-    print(f"wrote {OUT}/p1_signal.png p2_field.png p3_depth.png p4_spectrum.png p5_relative.png")
+    print(f"wrote {OUT}/p1_signal.png p2a_field_small.png p2b_field_plates.png "
+          f"p3_depth.png p4_spectrum.png p5_relative.png")
 
 
 if __name__ == "__main__":
