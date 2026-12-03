@@ -1,4 +1,4 @@
-"""汇报用图：4 张尽量干净的图（无文字标注，只保留坐标轴、等值线、区域框）。
+"""汇报用图：5 张尽量干净的图（只保留坐标轴、等值线、区域框，外加小磁铁峰值一处标注）。
 
 写入 code-draft/output/present/，配 docs/PRESENTATION.md 使用。
 输入全部来自 ../ref/（由 justfile 的 ref 配方生成）。
@@ -13,6 +13,7 @@ import numpy as np
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 from matplotlib.colors import LogNorm
 from scipy import signal
@@ -69,6 +70,7 @@ def fig_signal(path):
 def fig_field_small(path):
     """图 2a：小磁铁的场分布（对数色标 20–400 mT）+ 等值线 + 手臂圆框。"""
     xs, ys, Bs = load_field(REF / "mag_small" / "field_fitted.csv")
+    BS = Bs
     zs = ys - MAGNET_H                       # 离磁铁表面的距离
     fig, ax = plt.subplots(figsize=(5.4, 4.6))
     cf = ax.pcolormesh(xs, zs, Bs, cmap="inferno", norm=LogNorm(vmin=max(Bs.min(), 1.0),
@@ -76,6 +78,10 @@ def fig_field_small(path):
     ax.contour(xs, zs, Bs, levels=[20, 50, 100, 200], colors="white", linewidths=0.6)
     th = np.linspace(0, 2 * np.pi, 300)
     ax.plot(R_ARM * np.cos(th), SKIN_GAP + R_ARM + R_ARM * np.sin(th), color="cyan", lw=1.3)
+    # 峰值标注：磁铁上表面中心 406 mT
+    ax.plot(0, 0, "o", ms=7, mfc="none", mec="white", mew=1.4)
+    ax.text(0.32, 0.42, f"{BS.max():.0f} mT", color="black", fontsize=9.5, ha="left", va="center",
+            path_effects=[pe.withStroke(linewidth=2.6, foreground="white")])
     ax.set_xlim(xs.min(), xs.max())
     ax.set_ylim(-0.1, SKIN_GAP + 2 * R_ARM + 0.3)
     ax.set_aspect("equal")
