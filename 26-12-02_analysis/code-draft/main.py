@@ -190,6 +190,25 @@ def vessel_table(xs, ys, Bs, xp, yp, Bp, ratio, p_ref):
     return rows, interp_cross(0.0), interp_p(0.0)
 
 
+def shape_aspects(name, x, y, B, mask, depth):
+    """均匀性、加权采样深度、位置容错——"分布"对信号影响的几个侧面。"""
+    dx = x[1] - x[0]
+    dy = y[1] - y[0]
+    Bm = B[mask]
+    gy, gx = np.gradient(B, dy, dx)
+    g = np.hypot(gx, gy)[mask]
+    out = dict(config=name,
+               cv_percent=float(Bm.std() / Bm.mean() * 100),
+               mean_mT=float(Bm.mean()),
+               grad_mean_mT_per_cm=float(g.mean()))
+    for p in (1, 2, 3):
+        w = Bm ** p
+        out[f"centroid_depth_p{p}_cm"] = float((w * depth[mask]).sum() / w.sum())
+    for sigma in (0.2, 0.5):
+        out[f"tolerance_sigma{int(sigma * 10)}mm_percent"] = float(g.mean() * sigma / Bm.mean() * 100)
+    return out
+
+
 def scaling_exponent(mask_a, Ba, mask_b, Bb, area, ratio):
     """解 p 使 ∫B^p dA(平板) / ∫B^p dA(小磁铁) = ratio（信号幅度比）。"""
     ps = np.arange(0.2, 6.0, 0.01)
@@ -513,6 +532,18 @@ def main():
     b_ratio = fm_plates["B_at_electrode"] / fm_small["B_at_electrode"]
     p_local = float(np.log(sig["p2p_ratio"]) / np.log(b_ratio))
 
+    # ---- 分布形态的侧面指标（均匀性 / 采样深度 / 位置容错）
+    depth_s = np.meshgrid(xs2, ys2)[1] - SKIN_GAP          # 皮肤以下深度
+    depth_p = R_ARM - np.meshgrid(xp, yp)[1]               # 从上表面往下
+    asp_s = shape_aspects("small_magnet", xs2, ys2, Bs2, mask_s, depth_s)
+    asp_p = shape_aspects("two_plates", xp, yp, Bp, mask_p, depth_p)
+    with open(out / "aspects.csv", "w", newline="") as fh:
+        keys = sorted(set(asp_s) | set(asp_p))
+        w = csv.DictWriter(fh, fieldnames=keys)
+        w.writeheader()
+        for row in (asp_s, asp_p):
+            w.writerow({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()})
+
     # ---- 血管位置
     vessel_rows, cross_cm, depth_at_p = vessel_table(xs2, ys2, Bs2, xp, yp, Bp,
                                                      sig["p2p_ratio"], p_star)
@@ -584,7 +615,8 @@ def main():
                    electrode=dict(small_mT=fm_small["B_at_electrode"],
                                   plates_mT=fm_plates["B_at_electrode"],
                                   ratio=b_ratio),
-                   field=dict(small=fm_small, plates=fm_plates))
+                   field=dict(small=fm_small, plates=fm_plates),
+                   shape=dict(small=asp_s, plates=asp_p))
     (out / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False) + "\n")
 
     plot_space_small(xs2, ys2, Bs2, out / "fig1_space_small.png")
@@ -617,6 +649,10 @@ def main():
     print(f"penetration  : small magnet 100/50/20 mT reach depth into tissue "
           f"{fm_small['depth_ge100mT_cm']:.1f}/{fm_small['depth_ge50mT_cm']:.1f}/"
           f"{fm_small['depth_ge20mT_cm']:.1f} cm; plates >= 50 mT through the whole arm")
+    print(f"shape        : CV {asp_s['cv_percent']:.0f} % vs {asp_p['cv_percent']:.1f} %; "
+          f"sampling depth (B^2 weighted) {asp_s['centroid_depth_p2_cm']:.2f} vs "
+          f"{asp_p['centroid_depth_p2_cm']:.2f} cm; position tolerance at 2 mm "
+          f"{asp_s['tolerance_sigma2mm_percent']:.0f} % vs {asp_p['tolerance_sigma2mm_percent']:.1f} %")
     print(f"vessel      : crossover depth (small = plates) {cross_cm:.2f} cm on axis; "
           f"depth that reproduces p* = {depth_at_p:.2f} cm" if cross_cm and depth_at_p else
           "vessel      : crossover not within the measured depth range")
@@ -628,7 +664,7 @@ def main():
           f"-> same-config artifact spread {sig['art_1212']:.1f}-{sig['art_small']:.1f} counts")
     print(f"wrote {out}/{{field_metrics.csv,signal_metrics.csv,scaling.csv,summary.json,"
           f"fig1_space_small.png,fig2_space_plates.png,fig3_decay_small.png,"
-          f"fig4_decay_plates.png,fig5_scaling.png,fig6_vessel.png}}")
+          f"fig4_decay_plates.png,fig5_scaling.png,fig6_vessel.png}} + aspects.csv")
 
 
 if __name__ == "__main__":
