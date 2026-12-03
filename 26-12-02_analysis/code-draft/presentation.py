@@ -79,9 +79,10 @@ def fig_field(path):
     fig.colorbar(cf0, ax=ax, label="|B| (mT)")
     ax.contour(xs, zs, Bs, levels=[50, 100, 200], colors="white", linewidths=0.6)
     th = np.linspace(0, 2 * np.pi, 300)
-    ax.plot(R_ARM * np.cos(th), SKIN_GAP + R_ARM + R_ARM * np.sin(th), color="k", lw=1.0)
+    ax.plot(R_ARM * np.cos(th), SKIN_GAP + R_ARM + R_ARM * np.sin(th), color="cyan", lw=1.3)
     ax.set_xlim(xs.min(), xs.max())
     ax.set_ylim(-0.1, SKIN_GAP + 2 * R_ARM + 0.3)
+    ax.set_aspect("equal")
     ax.set_xlabel("x / cm")
     ax.set_ylabel("distance above magnet / cm")
 
@@ -89,9 +90,10 @@ def fig_field(path):
     cf1 = ax.pcolormesh(xp, yp, Bp, cmap="inferno", shading="auto")
     fig.colorbar(cf1, ax=ax, label="|B| (mT)")
     ax.contour(xp, yp, Bp, levels=[56, 58, 60], colors="white", linewidths=0.6)
-    ax.plot(R_ARM * np.cos(th), R_ARM * np.sin(th), color="k", lw=1.0)
+    ax.plot(R_ARM * np.cos(th), R_ARM * np.sin(th), color="cyan", lw=1.3)
     ax.set_xlim(xp.min(), xp.max())
     ax.set_ylim(yp.min(), yp.max())
+    ax.set_aspect("equal")
     ax.set_xlabel("x / cm")
     ax.set_ylabel("y / cm")
 
