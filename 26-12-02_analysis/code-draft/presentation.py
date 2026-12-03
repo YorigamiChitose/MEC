@@ -71,8 +71,9 @@ def fig_field_small(path):
     xs, ys, Bs = load_field(REF / "mag_small" / "field_fitted.csv")
     zs = ys - MAGNET_H                       # 离磁铁表面的距离
     fig, ax = plt.subplots(figsize=(5.4, 4.6))
-    cf = ax.pcolormesh(xs, zs, Bs, cmap="inferno", norm=LogNorm(vmin=20, vmax=400), shading="auto")
-    ax.contour(xs, zs, Bs, levels=[50, 100, 200], colors="white", linewidths=0.6)
+    cf = ax.pcolormesh(xs, zs, Bs, cmap="inferno", norm=LogNorm(vmin=max(Bs.min(), 1.0),
+                                                                 vmax=Bs.max()), shading="auto")
+    ax.contour(xs, zs, Bs, levels=[20, 50, 100, 200], colors="white", linewidths=0.6)
     th = np.linspace(0, 2 * np.pi, 300)
     ax.plot(R_ARM * np.cos(th), SKIN_GAP + R_ARM + R_ARM * np.sin(th), color="cyan", lw=1.3)
     ax.set_xlim(xs.min(), xs.max())
