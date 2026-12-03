@@ -60,10 +60,15 @@ def fig_signal(path):
                              (axes[1], raw_p, proc_p, PLATE)):
         ax.plot(t, raw - np.median(raw), lw=0.5, color="0.75")
         ax.plot(t, proc, lw=1.6, color=c)
-        k = int(np.argmax(proc))
-        ax.plot(t[k], proc[k], "o", ms=6, mfc="none", mec="black", mew=1.2)
-        ax.text(t[k] + 0.10, proc[k], f"{proc[k]:.1f}", color="black", fontsize=9,
-                va="center", ha="left",
+        # 峰峰值：标出整段波形的最大/最小点，并用双箭头量出差值
+        k_hi, k_lo = int(np.argmax(proc)), int(np.argmin(proc))
+        for k in (k_hi, k_lo):
+            ax.plot(t[k], proc[k], "o", ms=6, mfc="none", mec="black", mew=1.2)
+        xa = t[max(k_hi, k_lo)] + 0.18
+        ax.annotate("", xy=(xa, proc[k_hi]), xytext=(xa, proc[k_lo]),
+                    arrowprops=dict(arrowstyle="<->", color="black", lw=1.0))
+        ax.text(xa + 0.10, (proc[k_hi] + proc[k_lo]) / 2, f"{np.ptp(proc):.0f}",
+                color="black", fontsize=9, va="center", ha="left",
                 path_effects=[pe.withStroke(linewidth=2.4, foreground="white")])
         ax.set_ylim(-lim, lim)
         for s in ("top", "right", "left"):
