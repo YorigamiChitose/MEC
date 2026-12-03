@@ -45,20 +45,27 @@ def load_trace(path):
 
 
 def fig_signal(path):
-    """图 1：两条实测波形（同一纵轴），一眼看出幅度与锯齿的差别。"""
+    """图 1：两条实测波形（同起点、同长度、同纵轴），峰值点用小圆点+数值标出。"""
     raw_s, proc_s = load_trace(REF / "mec15" / "best_segment.csv")
     raw_p, proc_p = load_trace(REF / "mec21" / "best_segment.csv")
-    t_s = np.arange(len(proc_s)) / FS
-    t_p = np.arange(len(proc_p)) / FS
-    lim = max(np.abs(raw_s - np.median(raw_s)).max(), np.abs(raw_p - np.median(raw_p)).max()) * 1.1
+    n = min(len(proc_s), len(proc_p))            # 裁到同样长度，上下两条横轴一致
+    raw_s, proc_s = raw_s[:n], proc_s[:n]
+    raw_p, proc_p = raw_p[:n], proc_p[:n]
+    t = np.arange(n) / FS
+    lim = max(np.abs(raw_s - np.median(raw_s)).max(),
+              np.abs(raw_p - np.median(raw_p)).max()) * 1.15
 
     fig, axes = plt.subplots(2, 1, figsize=(7.2, 4.4), sharex=True, sharey=True)
-    for ax, raw, proc, t, c in ((axes[0], raw_s, proc_s, t_s, SMALL),
-                                (axes[1], raw_p, proc_p, t_p, PLATE)):
+    for ax, raw, proc, c in ((axes[0], raw_s, proc_s, SMALL),
+                             (axes[1], raw_p, proc_p, PLATE)):
         ax.plot(t, raw - np.median(raw), lw=0.5, color="0.75")
         ax.plot(t, proc, lw=1.6, color=c)
+        k = int(np.argmax(proc))
+        ax.plot(t[k], proc[k], "o", ms=6, mfc="none", mec="black", mew=1.2)
+        ax.text(t[k] + 0.10, proc[k], f"{proc[k]:.1f}", color="black", fontsize=9,
+                va="center", ha="left",
+                path_effects=[pe.withStroke(linewidth=2.4, foreground="white")])
         ax.set_ylim(-lim, lim)
-        ax.set_yticks([])
         for s in ("top", "right", "left"):
             ax.spines[s].set_visible(False)
     axes[1].set_xlabel("time / s")
