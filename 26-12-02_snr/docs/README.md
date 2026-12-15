@@ -7,6 +7,8 @@
 
 ## 数据
 
+- 参考文献：`raw/refs/`（两篇 PDF，已重命名 ASCII 并设只读），
+  文本提取在 `ref/papers/`（不入库），链路对比见 [`REFS.md`](REFS.md)
 - 跨实验取数：`../ref/`（不入库），由 `justfile` 的 `ref` 配方重新生成
   - `ref/mec15`、`ref/mec21`、`ref/mec12`：最优段波形与指标
   - `ref/mag_small`、`ref/mag_plates`：两幅磁场分布
@@ -40,4 +42,5 @@ just clean 26-12-02_snr    # 清理 ref/ 与 output/
 
 ## 变更记录
 
+- 26-12-02：两篇参考文献入库（`raw/refs/`）并提取文本，完成采集设备对比（`docs/REFS.md`）。
 - 26-12-02：建立本实验骨架（`.gitignore`、`justfile`、`code-draft/main.py` 占位、`ref/` 取数机制）。
