@@ -1,5 +1,5 @@
-# 26-12-02_snr 实验入口（纯软件分析：如何提升 MEC 信号信噪比）。
-# 只从仓库根调用：just run 26-12-02_snr / just clean 26-12-02_snr
+# 26-12-15_snr 实验入口（纯软件分析：如何提升 MEC 信号信噪比）。
+# 只从仓库根调用：just run 26-12-15_snr / just clean 26-12-15_snr
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # 从各实验重新生成上游结果到本目录 ref/（ref/ 不入库）

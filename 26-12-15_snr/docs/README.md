@@ -1,4 +1,4 @@
-# 26-12-02_snr 提升 MEC 信号信噪比的思路验证
+# 26-12-15_snr 提升 MEC 信号信噪比的思路验证
 
 ## 目标
 
@@ -28,8 +28,8 @@
 
 ```bash
 just sync
-just run 26-12-02_snr      # ref（上游取数）+ 分析
-just clean 26-12-02_snr    # 清理 ref/ 与 output/
+just run 26-12-15_snr      # ref（上游取数）+ 分析
+just clean 26-12-15_snr    # 清理 ref/ 与 output/
 ```
 
 ## 结果

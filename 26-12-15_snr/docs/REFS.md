@@ -60,11 +60,11 @@
 
 ```bash
 nix shell nixpkgs#poppler-utils -c \
-  pdftotext -layout 26-12-02_snr/raw/refs/tmag_2026_nonuniform_em_flowmeter.pdf \
-  26-12-02_snr/ref/papers/tmag_2026.txt
+  pdftotext -layout 26-12-15_snr/raw/refs/tmag_2026_nonuniform_em_flowmeter.pdf \
+  26-12-15_snr/ref/papers/tmag_2026.txt
 nix shell nixpkgs#poppler-utils -c \
-  pdftotext -layout 26-12-02_snr/raw/refs/thesis_hesichen_em_flow.pdf \
-  26-12-02_snr/ref/papers/thesis.txt
+  pdftotext -layout 26-12-15_snr/raw/refs/thesis_hesichen_em_flow.pdf \
+  26-12-15_snr/ref/papers/thesis.txt
 ```
 
 ## 5. 变更记录
