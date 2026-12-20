@@ -33,16 +33,27 @@
 
 ```bash
 just sync
-just run 26-12-20_analysis      # ref（上游取数）+ 分析
-just clean 26-12-20_analysis    # 清理 ref/ 与 output/
+just run 26-12-20_analysis                 # ref（上游取数）+ 处理（写 JSON）+ 绘图
+just -f 26-12-20_analysis/justfile plot    # 只重绘：复用 output/analysis.json，不重算
+just clean 26-12-20_analysis               # 清理 ref/ 与 output/
 ```
+
+处理与绘图是分开的两段（`main.py --stage process|plot|all`）：
+
+| 阶段 | 输入 | 输出 |
+| --- | --- | --- |
+| `process` | `../ref/` 的最优段与场图 | `output/analysis.json`（指标 + 4 周期原始窗口 + 折叠矩阵 + 模板）、`cases.csv` |
+| `plot` | `output/analysis.json` | 9 张单图 + `noise_budget.png` |
+
+原始数据没变时只需 `--stage plot`，不会重复计算。
 
 ## 结果
 
 - `code-draft/output/{raw4,fold,psd}_{blank,small,plates}.png`：9 张单图（每组 3 张），
   **同类图共用同一比例尺**（raw4: 63.5–109.5 counts / 0–3.77 s；fold: −13.6–8.8；psd: 0–12.6 / 0.2–22 Hz）
 - `code-draft/output/noise_budget.png`：三组伪影/噪声预算
-- `code-draft/output/cases.csv`、`summary.json`：全部指标
+- `code-draft/output/analysis.json`：处理阶段的全部结果（绘图只读它）
+- `code-draft/output/cases.csv`：指标表
 - 结论与表格见 [`COMPARISON.md`](COMPARISON.md)
 
 ## 结论与遗留
