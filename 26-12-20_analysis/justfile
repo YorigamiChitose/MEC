@@ -1,5 +1,5 @@
-# 26-12-15_snr 实验入口（纯软件分析：如何提升 MEC 信号信噪比）。
-# 只从仓库根调用：just run 26-12-15_snr / just clean 26-12-15_snr
+# 26-12-20_analysis 实验入口（纯软件分析：三组对照 + 伪影/噪声分解）。
+# 只从仓库根调用：just run 26-12-20_analysis / just clean 26-12-20_analysis
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # 从各实验重新生成上游结果到本目录 ref/（ref/ 不入库）
@@ -15,6 +15,8 @@ ref:
     just run 26-11-21 --out "$a/ref/mec21"
     echo "== mec 26-11-12 -> ref/mec12"
     just run 26-11-12 --out "$a/ref/mec12"
+    echo "== blank 26-12-20 -> ref/mec20"
+    just run 26-12-20 --out "$a/ref/mec20"
     echo "== field maps -> ref/mag_small, ref/mag_plates"
     just run 26-12-02 --plot --out "$a/ref/mag_small" --csv field_fitted.csv --png field_fitted.png
     just run 26-12-01 --compare --out "$a/ref/mag_plates"

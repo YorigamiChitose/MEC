@@ -223,6 +223,7 @@ just run <yy-mm-dd>       # 参数透传给该实验的 main.py
 | 26-12-02 | just 改为顶层入口 + 日期子 justfile：顶层仅 default/new/sync/run/clean/clean-all，`run` 必须带参数（日期或 `all`），实际执行由 `<date>/justfile` 决定 | 用户 |
 | 26-12-02 | `clean-all` 纳入顶层 `results/` 与 `common/figures/`（二者均视为可安全再生成） | 用户 |
 | 26-12-02 | `raw/` 改为短名 `recNN.mat` + `docs/manifest.csv` 溯源；新增"原始记录 → 可分析片段"预处理步骤（去坏文件/分场次/去重/可验证拼接），禁止手工整理 | 用户 |
+| 26-12-20 | 纯分析实验统一放"执行当天"的 `YY-MM-DD_analysis/`，不得写进其它日期的目录 | 用户 |
 | 26-12-02 | 允许 `YY-MM-DD_<slug>/` 附属实验目录（如 `26-12-02_analysis`）；跨实验取数写入其 `ref/`（不入库，由 just 重新生成），入口脚本支持 `--out` | 用户 |
 
 ## 9. 已知陷阱（实际踩过）
