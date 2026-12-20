@@ -11,6 +11,11 @@ ref:
     cd "$root"
     echo "== mec 26-11-15 -> ref/mec15"
     just run 26-11-15 --out "$a/ref/mec15"
+    # 小磁铁的逐条原始记录（约 0.8 KB/条），供"3 条连续信号"对比图使用
+    rm -rf "$a/ref/mec15_raw"
+    mkdir -p "$a/ref/mec15_raw"
+    cp "$root"/26-11-15/raw/*.mat "$root"/26-11-15/docs/manifest.csv "$a/ref/mec15_raw/"
+    chmod u+w "$a"/ref/mec15_raw/*
     echo "== mec 26-11-21 -> ref/mec21"
     just run 26-11-21 --out "$a/ref/mec21"
     echo "== mec 26-11-12 -> ref/mec12"

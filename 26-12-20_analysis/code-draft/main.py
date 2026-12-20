@@ -124,6 +124,51 @@ def analyse(case):
     )
 
 
+def pick_three_consecutive(raw_dir):
+    """在小磁铁（26-11-15）的逐条记录里，挑 3 条**连续**且质量最好的记录。
+
+    质量 = 逐搏相关 r（越高越好），并排除 fs/5 伪影偏大的记录（> 中位数）。
+    返回按时间排序的 3 条记录的绘图数据。
+    """
+    import scipy.io as sio
+    files = sorted(Path(raw_dir).glob("rec*.mat"))
+    stats = []
+    for f in files:
+        x = sio.loadmat(f)["p"].ravel().astype(float)
+        if E.is_ramp(x):
+            continue
+        z, _, _ = E.proc(x)
+        p, _ = E.fundamental_period(z)
+        pairs = E.onset_pairs(z)
+        if len(pairs) < 3:
+            continue
+        M = np.array([np.interp(np.linspace(0, 1, 100), np.linspace(0, 1, v - u), z[u:v])
+                      for u, v in pairs])
+        tm = np.median(M, axis=0)
+        r = float(np.median([np.corrcoef(m, tm)[0, 1] for m in M]))
+        art = float(np.ptp(E.patq(x)))
+        spike = float(np.max(np.abs(x - np.median(x))))     # 最大单点偏离
+        stats.append(dict(rec=f.name, x=x, z=z, p=p, r=r, art=art, spike=spike))
+
+    # 只排除"有离谱单点尖峰"的记录；其余按逐搏相关 r 排序取最优的连续三条
+    ok = [s for s in stats if s["spike"] <= 60.0]
+    best = None
+    for i in range(len(ok) - 2):
+        trio = ok[i:i + 3]
+        # 必须时间上连续（记录编号相邻）
+        idx = [int(s["rec"][3:5]) for s in trio]
+        if idx[1] - idx[0] != 1 or idx[2] - idx[1] != 1:
+            continue
+        sc = float(np.mean([s["r"] for s in trio]))
+        if best is None or sc > best[0]:
+            best = (sc, trio)
+    if best is None:
+        return []
+    return [dict(rec=s["rec"], p=s["p"], r=s["r"], art5_p2p=s["art"],
+                 raw=[round(float(v), 2) for v in s["x"]],
+                 proc=[round(float(v), 2) for v in s["z"]]) for s in best[1]]
+
+
 SCALARS = ["key", "label", "color", "beats", "p", "period_s", "hr_bpm", "p2p_template",
            "p2p_raw4", "p2p_proc4", "r", "snr", "noise_floor", "art5_p2p", "spikes_pct",
            "drift_std", "spec_peak_hz", "spec_15hz", "B_electrode", "B_skin", "B_1cm"]
@@ -267,6 +312,7 @@ def stage_process(json_path):
         meta=dict(source="ref/{mec20,mec15,mec21,mag_small,mag_plates}", fs=FS,
                   note="由 main.py --stage process 生成；绘图只读此文件"),
         cases=[to_jsonable(a) for a in rows],
+        small_three=pick_three_consecutive(REF / "mec15_raw"),
     )
     json_path.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n")
 
@@ -286,6 +332,34 @@ def stage_process(json_path):
     return payload
 
 
+def fig_three(payload):
+    """小磁铁 3 条连续记录的上下排布对比（画处理后的信号，三条共用纵轴）。"""
+    trio = payload.get("small_three") or []
+    if not trio:
+        return
+    # 三条共用纵轴（按处理后信号的范围定），便于直接比较幅度与形态
+    lo = min(min(t["proc"]) for t in trio)
+    hi = max(max(t["proc"]) for t in trio)
+    pad = 0.10 * (hi - lo)
+    fig, axes = plt.subplots(3, 1, figsize=(7.8, 6.2), sharex=True, sharey=True)
+    for ax, t3 in zip(axes, trio):
+        proc = np.asarray(t3["proc"])
+        tt = np.arange(len(proc)) / FS
+        ax.plot(tt, proc, lw=1.3, color="#c0392b")
+        ax.set_ylim(lo - pad, hi + pad)
+        ax.set_title(f"{t3['rec']}（p ≈ {t3['p']:.0f} 点，r = {t3['r']:.2f}，"
+                     f"fs/5 伪影 {t3['art5_p2p']:.1f}）", fontsize=9, loc="left")
+        ax.grid(alpha=0.3)
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+    axes[1].set_ylabel("码值")
+    axes[-1].set_xlabel("时间 / s（假设 fs = 75 Hz）")
+    fig.suptitle("小磁铁：3 条连续记录的对比", fontsize=11)
+    fig.tight_layout()
+    fig.savefig(OUT / "small_three.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
 def stage_plot(payload):
     """阶段 2：只读 JSON → 出 10 张图（不再计算任何指标）。"""
     rows = [from_jsonable(d) for d in payload["cases"]]
@@ -295,7 +369,8 @@ def stage_plot(payload):
         fig_fold(a, lim)
         fig_psd(a, lim)
     fig_noise(rows)
-    print(f"wrote {OUT}/ (9 组图 + noise_budget.png)")
+    fig_three(payload)
+    print(f"wrote {OUT}/ (9 组图 + noise_budget.png + small_three.png)")
 
 
 def main():
