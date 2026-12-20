@@ -25,6 +25,10 @@ ref:
 run: ref
     cd {{justfile_directory()}}/code-draft && uv run --project {{justfile_directory()}}/.. python main.py
 
+# 只重绘：复用 output/analysis.json，不取数、不重算
+plot:
+    cd {{justfile_directory()}}/code-draft && uv run --project {{justfile_directory()}}/.. python main.py --stage plot
+
 # 清掉 ref/ 与分析产物
 clean:
     rm -rf {{justfile_directory()}}/ref {{justfile_directory()}}/code-draft/output

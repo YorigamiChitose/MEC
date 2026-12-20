@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import sys
@@ -21,6 +22,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib import font_manager as fm
 from scipy import signal
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,10 +37,21 @@ SKIN_GAP = 0.2
 MAGNET_H = 1.0
 ELECTRODE_GAP = 0.1
 
+def setup_chinese_font():
+    """用 devShell 提供的文泉驿微米黑（MEC_CJK_FONT）渲染中文图注。"""
+    import os
+    path = os.environ.get("MEC_CJK_FONT")
+    if path and Path(path).exists():
+        fm.fontManager.addfont(path)
+        name = fm.FontProperties(fname=path).get_name()
+        plt.rcParams["font.sans-serif"] = [name]
+    plt.rcParams["axes.unicode_minus"] = False
+
+
 CASES = [
-    dict(key="blank",  dir="mec20", label="no field (blank)", color="#555555"),
-    dict(key="small",  dir="mec15", label="small magnet",     color="#c0392b"),
-    dict(key="plates", dir="mec21", label="two plates",       color="#1f6fd0"),
+    dict(key="blank",  dir="mec20", label="空白（无磁场）", color="#555555"),
+    dict(key="small",  dir="mec15", label="小磁铁",         color="#c0392b"),
+    dict(key="plates", dir="mec21", label="平板磁铁",       color="#1f6fd0"),
 ]
 
 
@@ -109,6 +122,32 @@ def analyse(case):
     )
 
 
+SCALARS = ["key", "label", "color", "beats", "p", "period_s", "hr_bpm", "p2p_template",
+           "p2p_raw4", "p2p_proc4", "r", "snr", "noise_floor", "art5_p2p", "spikes_pct",
+           "drift_std", "spec_peak_hz", "spec_15hz", "B_electrode", "B_skin", "B_1cm"]
+
+
+def to_jsonable(a):
+    """处理结果 → 纯 JSON（绘图所需的一切都在这里，绘图阶段不再重算）。"""
+    d = {k: (round(a[k], 4) if isinstance(a[k], float) else a[k]) for k in SCALARS}
+    d["span"] = [int(a["span"][0]), int(a["span"][1])]
+    d["pairs"] = [[int(u), int(v)] for u, v in a["pairs"]]
+    d["raw"] = [round(float(v), 3) for v in a["raw"]]
+    d["M"] = [[round(float(v), 3) for v in row] for row in a["M"]]
+    d["tm"] = [round(float(v), 3) for v in a["tm"]]
+    return d
+
+
+def from_jsonable(d):
+    out = dict(d)
+    out["raw"] = np.asarray(d["raw"], dtype=float)
+    out["M"] = np.asarray(d["M"], dtype=float)
+    out["tm"] = np.asarray(d["tm"], dtype=float)
+    out["pairs"] = [tuple(p) for p in d["pairs"]]
+    out["span"] = tuple(d["span"])
+    return out
+
+
 # ---------------------------------------------------------------- 图 1：4 周期原始信号
 def fig_raw4(a, lim):
     s, e = a["span"]
@@ -120,9 +159,9 @@ def fig_raw4(a, lim):
             ax.axvline((u - s) / FS, color="0.6", lw=0.7, ls=":")
     ax.set_xlim(0, lim["raw_x"])
     ax.set_ylim(lim["raw_y"])
-    ax.set_xlabel("time / s  (fs = 75 Hz assumed)")
-    ax.set_ylabel("ADC counts (raw)")
-    ax.set_title(f"{a['label']}: 4 cycles of the raw signal", fontsize=10)
+    ax.set_xlabel("时间 / s（假设 fs = 75 Hz）")
+    ax.set_ylabel("原始 ADC 码值")
+    ax.set_title(f"{a['label']}：连续 4 个周期的原始信号", fontsize=10)
     ax.grid(alpha=0.3)
     for sp in ("top", "right"):
         ax.spines[sp].set_visible(False)
@@ -137,11 +176,11 @@ def fig_fold(a, lim):
     fig, ax = plt.subplots(figsize=(6.4, 5.4))
     for m in a["M"]:
         ax.plot(ph, m, lw=0.7, color="0.75")
-    ax.plot(ph, a["tm"], lw=2.2, color=a["color"], label="median beat")
+    ax.plot(ph, a["tm"], lw=2.2, color=a["color"], label="中位搏动（模板）")
     ax.set_ylim(lim["fold_y"])
-    ax.set_xlabel("cardiac phase / %")
-    ax.set_ylabel("counts (processed)")
-    ax.set_title(f"{a['label']}: folded to one cycle (n = {a['beats']})", fontsize=10)
+    ax.set_xlabel("心动相位 / %")
+    ax.set_ylabel("处理后码值")
+    ax.set_title(f"{a['label']}：归一到 1 个周期（共 {a['beats']} 搏）", fontsize=10)
     ax.grid(alpha=0.3)
     ax.legend(frameon=False, fontsize=8)
     for sp in ("top", "right"):
@@ -158,12 +197,12 @@ def fig_psd(a, lim):
     fig, ax = plt.subplots(figsize=(7.4, 3.8))
     ax.semilogx(f[band], np.sqrt(pxx[band]), lw=0.9, color=a["color"])
     ax.axvline(15.0, color="0.4", lw=0.8, ls="--")
-    ax.text(15.4, ax.get_ylim()[1] * 0.55, "15 Hz (fs/5)", fontsize=7.5, color="0.35")
+    ax.text(15.4, ax.get_ylim()[1] * 0.55, "15 Hz（fs/5）", fontsize=7.5, color="0.35")
     ax.set_xlim(lim["psd_x"][0], lim["psd_x"][1])
     ax.set_ylim(0, lim["psd_y"])
-    ax.set_xlabel("frequency / Hz")
-    ax.set_ylabel("amplitude (a.u.)")
-    ax.set_title(f"{a['label']}: spectrum of the raw signal", fontsize=10)
+    ax.set_xlabel("频率 / Hz")
+    ax.set_ylabel("幅度（a.u.）")
+    ax.set_title(f"{a['label']}：原始信号频谱", fontsize=10)
     ax.grid(alpha=0.3, which="both")
     for sp in ("top", "right"):
         ax.spines[sp].set_visible(False)
@@ -174,9 +213,9 @@ def fig_psd(a, lim):
 
 # ---------------------------------------------------------------- 图 4：噪声成分汇总
 def fig_noise(rows):
-    keys = [("art5_p2p", "fs/5 artifact p2p"), ("noise_floor", "residual std"),
-            ("drift_std", "baseline drift std")]
-    labels = [r["label"].split(" (")[0] for r in rows]
+    keys = [("art5_p2p", "fs/5 伪影峰峰值"), ("noise_floor", "残差标准差"),
+            ("drift_std", "基线漂移标准差")]
+    labels = [r["label"].split("（")[0] for r in rows]
     x = np.arange(len(rows))
     w = 0.26
     fig, ax = plt.subplots(figsize=(7.6, 3.8))
@@ -186,8 +225,8 @@ def fig_noise(rows):
         for xi, v in zip(x + (i - 1) * w, vals):
             ax.text(xi, v + max(vals) * 0.02, f"{v:.1f}", ha="center", fontsize=7)
     ax.set_xticks(x, labels)
-    ax.set_ylabel("counts")
-    ax.set_title("artifact / noise budget across the three cases", fontsize=10)
+    ax.set_ylabel("码值")
+    ax.set_title("三组的伪影 / 噪声预算", fontsize=10)
     ax.legend(frameon=False, fontsize=8)
     ax.grid(alpha=0.3, axis="y")
     for sp in ("top", "right"):
@@ -218,35 +257,64 @@ def shared_limits(rows):
     )
 
 
-def main():
-    OUT.mkdir(parents=True, exist_ok=True)
+def stage_process(json_path):
+    """阶段 1：读 ref/ → 算指标与模板 → 写 JSON（重活都在这里）。"""
     rows = [analyse(case) for case in CASES]
+    payload = dict(
+        meta=dict(source="ref/{mec20,mec15,mec21,mag_small,mag_plates}", fs=FS,
+                  note="由 main.py --stage process 生成；绘图只读此文件"),
+        cases=[to_jsonable(a) for a in rows],
+    )
+    json_path.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n")
+
+    cols = [c for c in SCALARS] + ["B_1cm"]
+    with open(OUT / "cases.csv", "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=cols, extrasaction="ignore")
+        w.writeheader()
+        w.writerows([{k: r[k] for k in cols if k in r} for r in payload["cases"]])
+
+    print(f"{'case':<8}{'p':>7}{'HR':>7}{'tmpl p2p':>10}{'raw4 p2p':>10}{'r':>6}{'SNR':>7}"
+          f"{'art5':>7}{'spk%':>7}{'drift':>7}{'B_el':>8}")
+    for r in payload["cases"]:
+        print(f"{r['key']:<8}{r['p']:>7.1f}{r['hr_bpm']:>7.1f}{r['p2p_template']:>10.1f}"
+              f"{r['p2p_raw4']:>10.1f}{r['r']:>6.2f}{r['snr']:>7.2f}{r['art5_p2p']:>7.1f}"
+              f"{r['spikes_pct']:>7.2f}{r['drift_std']:>7.1f}{r['B_electrode']:>8.1f}")
+    print(f"wrote {json_path} and cases.csv")
+    return payload
+
+
+def stage_plot(payload):
+    """阶段 2：只读 JSON → 出 10 张图（不再计算任何指标）。"""
+    rows = [from_jsonable(d) for d in payload["cases"]]
     lim = shared_limits(rows)
     for a in rows:
         fig_raw4(a, lim)
         fig_fold(a, lim)
         fig_psd(a, lim)
     fig_noise(rows)
+    print(f"wrote {OUT}/ (9 组图 + noise_budget.png)")
 
-    cols = ["key", "label", "beats", "p", "period_s", "hr_bpm", "p2p_template", "p2p_raw4",
-            "p2p_proc4", "r", "snr", "noise_floor", "art5_p2p", "spikes_pct", "drift_std",
-            "spec_peak_hz", "spec_15hz", "B_electrode", "B_skin", "B_1cm"]
-    with open(OUT / "cases.csv", "w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=cols, extrasaction="ignore")
-        w.writeheader()
-        for r in rows:
-            w.writerow({k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items()})
-    (OUT / "summary.json").write_text(
-        json.dumps([{k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items()
-                     if k in cols} for r in rows], indent=1, ensure_ascii=False) + "\n")
 
-    print(f"{'case':<8}{'p':>7}{'HR':>7}{'tmpl p2p':>10}{'raw4 p2p':>10}{'r':>6}{'SNR':>7}"
-          f"{'art5':>7}{'spk%':>7}{'drift':>7}{'B_el':>8}")
-    for r in rows:
-        print(f"{r['key']:<8}{r['p']:>7.1f}{r['hr_bpm']:>7.1f}{r['p2p_template']:>10.1f}"
-              f"{r['p2p_raw4']:>10.1f}{r['r']:>6.2f}{r['snr']:>7.2f}{r['art5_p2p']:>7.1f}"
-              f"{r['spikes_pct']:>7.2f}{r['drift_std']:>7.1f}{r['B_electrode']:>8.1f}")
-    print(f"wrote {OUT}/ (9 case figures + noise_budget.png + cases.csv)")
+def main():
+    ap = argparse.ArgumentParser(description="三组对照：处理与绘图分离")
+    ap.add_argument("--stage", choices=["all", "process", "plot"], default="all",
+                    help="process=算指标并写 JSON；plot=只读 JSON 出图；all=先算后画")
+    ap.add_argument("--json", default=None, help="默认 ../code-draft/output/analysis.json")
+    args = ap.parse_args()
+
+    setup_chinese_font()
+    OUT.mkdir(parents=True, exist_ok=True)
+    json_path = Path(args.json) if args.json else OUT / "analysis.json"
+
+    if args.stage in ("process", "all"):
+        payload = stage_process(json_path)
+    else:
+        if not json_path.exists():
+            raise SystemExit(f"{json_path} 不存在，先跑 --stage process")
+        payload = json.loads(json_path.read_text())
+        print(f"reuse {json_path}（未重算）")
+    if args.stage in ("plot", "all"):
+        stage_plot(payload)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 # 三组对照：空白（无磁场）/ 小磁铁 / 平板磁铁
 
-> 由 `just run 26-12-20_analysis` 生成到 `../code-draft/output/`。
+> 由 `just run 26-12-20_analysis` 生成到 `../code-draft/output/`；
+> 指标与波形先落到 `output/analysis.json`，绘图只读该文件（`--stage plot` 可单独重绘）。
 > 数据：`ref/mec20`=26-12-20 空白、`ref/mec15`=26-11-15 小磁铁、`ref/mec21`=26-11-21 平板；
 > 电极处场强取自 `ref/mag_small`、`ref/mag_plates`。
 >

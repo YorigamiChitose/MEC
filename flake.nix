@@ -16,6 +16,7 @@
             pkgs.uv
             pkgs.just
             pkgs.git
+            pkgs.wqy_microhei          # 绘图用中文字体（matplotlib 通过 MEC_CJK_FONT 加载）
           ];
 
           env = {
@@ -23,6 +24,8 @@
             UV_PYTHON_DOWNLOADS = "never";
             UV_PYTHON = "${pkgs.python313}/bin/python3.13";
             PYTHONDONTWRITEBYTECODE = "1";
+            # matplotlib 不会自动用 fontconfig，这里直接给字体文件路径
+            MEC_CJK_FONT = "${pkgs.wqy_microhei}/share/fonts/truetype/wqy-microhei.ttc";
             # 让 PyPI 的 manylinux wheel（numpy/scipy/matplotlib）能找到
             # NixOS 上不在默认路径的系统库
             LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
