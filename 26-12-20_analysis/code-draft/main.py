@@ -110,7 +110,7 @@ def analyse(case):
 
 
 # ---------------------------------------------------------------- 图 1：4 周期原始信号
-def fig_raw4(a):
+def fig_raw4(a, lim):
     s, e = a["span"]
     t = (np.arange(s, e) - s) / FS
     fig, ax = plt.subplots(figsize=(7.4, 3.4))
@@ -118,6 +118,8 @@ def fig_raw4(a):
     for u, v in a["pairs"]:
         if s <= u < e:
             ax.axvline((u - s) / FS, color="0.6", lw=0.7, ls=":")
+    ax.set_xlim(0, lim["raw_x"])
+    ax.set_ylim(lim["raw_y"])
     ax.set_xlabel("time / s  (fs = 75 Hz assumed)")
     ax.set_ylabel("ADC counts (raw)")
     ax.set_title(f"{a['label']}: 4 cycles of the raw signal", fontsize=10)
@@ -130,12 +132,13 @@ def fig_raw4(a):
 
 
 # ---------------------------------------------------------------- 图 2：归一到 1 周期
-def fig_fold(a):
+def fig_fold(a, lim):
     ph = np.linspace(0, 100, 100)
     fig, ax = plt.subplots(figsize=(6.4, 5.4))
     for m in a["M"]:
         ax.plot(ph, m, lw=0.7, color="0.75")
     ax.plot(ph, a["tm"], lw=2.2, color=a["color"], label="median beat")
+    ax.set_ylim(lim["fold_y"])
     ax.set_xlabel("cardiac phase / %")
     ax.set_ylabel("counts (processed)")
     ax.set_title(f"{a['label']}: folded to one cycle (n = {a['beats']})", fontsize=10)
@@ -149,13 +152,15 @@ def fig_fold(a):
 
 
 # ---------------------------------------------------------------- 图 3：频域
-def fig_psd(a):
+def fig_psd(a, lim):
     f, pxx = signal.periodogram(a["raw"] - a["raw"].mean(), fs=FS, window="hann", nfft=4096)
     band = (f > 0.2) & (f <= 22)
     fig, ax = plt.subplots(figsize=(7.4, 3.8))
     ax.semilogx(f[band], np.sqrt(pxx[band]), lw=0.9, color=a["color"])
     ax.axvline(15.0, color="0.4", lw=0.8, ls="--")
     ax.text(15.4, ax.get_ylim()[1] * 0.55, "15 Hz (fs/5)", fontsize=7.5, color="0.35")
+    ax.set_xlim(lim["psd_x"][0], lim["psd_x"][1])
+    ax.set_ylim(0, lim["psd_y"])
     ax.set_xlabel("frequency / Hz")
     ax.set_ylabel("amplitude (a.u.)")
     ax.set_title(f"{a['label']}: spectrum of the raw signal", fontsize=10)
@@ -192,13 +197,35 @@ def fig_noise(rows):
     plt.close(fig)
 
 
+def shared_limits(rows):
+    """三组共用同一比例尺：纵轴取所有组的并集范围，横轴取最长者。"""
+    raw_lo = min(float(np.min(a["raw"][a["span"][0]:a["span"][1]])) for a in rows)
+    raw_hi = max(float(np.max(a["raw"][a["span"][0]:a["span"][1]])) for a in rows)
+    pad = 0.06 * (raw_hi - raw_lo)
+    fold_lo = min(float(np.min(a["tm"])) for a in rows)
+    fold_hi = max(float(np.max(a["tm"])) for a in rows)
+    fpad = 0.10 * (fold_hi - fold_lo)
+    psd_hi = 0.0
+    for a in rows:
+        f, pxx = signal.periodogram(a["raw"] - a["raw"].mean(), fs=FS, window="hann", nfft=4096)
+        sel = (f > 0.2) & (f <= 22)
+        psd_hi = max(psd_hi, float(np.sqrt(pxx[sel]).max()))
+    return dict(
+        raw_x=max((a["span"][1] - a["span"][0]) / FS for a in rows),
+        raw_y=(raw_lo - pad, raw_hi + pad),
+        fold_y=(fold_lo - fpad, fold_hi + fpad),
+        psd_x=(0.2, 22.0), psd_y=psd_hi * 1.05,
+    )
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     rows = [analyse(case) for case in CASES]
+    lim = shared_limits(rows)
     for a in rows:
-        fig_raw4(a)
-        fig_fold(a)
-        fig_psd(a)
+        fig_raw4(a, lim)
+        fig_fold(a, lim)
+        fig_psd(a, lim)
     fig_noise(rows)
 
     cols = ["key", "label", "beats", "p", "period_s", "hr_bpm", "p2p_template", "p2p_raw4",
