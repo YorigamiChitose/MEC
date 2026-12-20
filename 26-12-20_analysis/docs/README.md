@@ -50,7 +50,7 @@ just clean 26-12-20_analysis               # 清理 ref/ 与 output/
 ## 结果
 
 - `code-draft/output/{raw4,fold,psd}_{blank,small,plates}.png`：9 张单图（每组 3 张），
-  **同类图共用同一比例尺**（raw4: 63.5–109.5 counts / 0–3.77 s；fold: −13.6–8.8；psd: 0–12.6 / 0.2–22 Hz）
+  **同类图共用同一比例尺**（raw4: 63.5–109.5 counts / 0–4 个周期；fold: −13.6–8.8；psd: 0–12.6 / 0.2–22 Hz）
 - `code-draft/output/noise_budget.png`：三组伪影/噪声预算
 - `code-draft/output/analysis.json`：处理阶段的全部结果（绘图只读它）
 - `code-draft/output/cases.csv`：指标表

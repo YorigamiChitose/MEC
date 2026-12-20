@@ -102,7 +102,9 @@ def analyse(case):
     band = (f > 0.2) & (f < 25)
     pk = f[band][np.argmax(pxx[band])]
     art15 = float(np.sqrt(pxx[np.argmin(np.abs(f - 15.0))]))
-    span = pairs[0][0], pairs[min(3, len(pairs) - 1)][1]
+    # 严格的 4 个周期：从第一个搏动起点起，长度 = 4p（不依赖检出了几个搏动）
+    s0 = int(pairs[0][0])
+    span = (s0, min(len(raw), s0 + int(round(4 * p))))
 
     return dict(
         key=case["key"], label=case["label"], color=case["color"],
@@ -151,15 +153,17 @@ def from_jsonable(d):
 # ---------------------------------------------------------------- 图 1：4 周期原始信号
 def fig_raw4(a, lim):
     s, e = a["span"]
-    t = (np.arange(s, e) - s) / FS
+    t = (np.arange(s, e) - s) / a["p"]          # 以周期为单位：0 → 4
     fig, ax = plt.subplots(figsize=(7.4, 3.4))
     ax.plot(t, a["raw"][s:e], lw=0.9, color=a["color"])
     for u, v in a["pairs"]:
         if s <= u < e:
-            ax.axvline((u - s) / FS, color="0.6", lw=0.7, ls=":")
-    ax.set_xlim(0, lim["raw_x"])
+            ax.axvline((u - s) / a["p"], color="0.6", lw=0.7, ls=":")
+    ax.set_xlim(0, 4)
     ax.set_ylim(lim["raw_y"])
-    ax.set_xlabel("时间 / s（假设 fs = 75 Hz）")
+    ax.set_xticks([0, 1, 2, 3, 4])
+    ax.set_xlabel("心动周期数（1 = 一个周期，p ≈ "
+                  f"{a['p'] * 1000 / FS:.0f} ms @ fs=75 Hz）")
     ax.set_ylabel("原始 ADC 码值")
     ax.set_title(f"{a['label']}：连续 4 个周期的原始信号", fontsize=10)
     ax.grid(alpha=0.3)
@@ -250,7 +254,6 @@ def shared_limits(rows):
         sel = (f > 0.2) & (f <= 22)
         psd_hi = max(psd_hi, float(np.sqrt(pxx[sel]).max()))
     return dict(
-        raw_x=max((a["span"][1] - a["span"][0]) / FS for a in rows),
         raw_y=(raw_lo - pad, raw_hi + pad),
         fold_y=(fold_lo - fpad, fold_hi + fpad),
         psd_x=(0.2, 22.0), psd_y=psd_hi * 1.05,
