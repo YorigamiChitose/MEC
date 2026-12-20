@@ -333,29 +333,23 @@ def stage_process(json_path):
 
 
 def fig_three(payload):
-    """小磁铁 3 条连续记录的上下排布对比（画处理后的信号，三条共用纵轴）。"""
+    """小磁铁 3 条连续记录的上下排布对比：只画曲线，不加任何文字。"""
     trio = payload.get("small_three") or []
     if not trio:
         return
-    # 三条共用纵轴（按处理后信号的范围定），便于直接比较幅度与形态
     lo = min(min(t["proc"]) for t in trio)
     hi = max(max(t["proc"]) for t in trio)
-    pad = 0.10 * (hi - lo)
-    fig, axes = plt.subplots(3, 1, figsize=(7.8, 6.2), sharex=True, sharey=True)
+    pad = 0.08 * (hi - lo)
+    fig, axes = plt.subplots(3, 1, figsize=(7.4, 5.6), sharex=True, sharey=True)
     for ax, t3 in zip(axes, trio):
         proc = np.asarray(t3["proc"])
-        tt = np.arange(len(proc)) / FS
-        ax.plot(tt, proc, lw=1.3, color="#c0392b")
+        ax.plot(np.arange(len(proc)) / FS, proc, lw=1.3, color="#c0392b")
         ax.set_ylim(lo - pad, hi + pad)
-        ax.set_title(f"{t3['rec']}（p ≈ {t3['p']:.0f} 点，r = {t3['r']:.2f}，"
-                     f"fs/5 伪影 {t3['art5_p2p']:.1f}）", fontsize=9, loc="left")
-        ax.grid(alpha=0.3)
+        ax.tick_params(labelsize=8)
         for sp in ("top", "right"):
             ax.spines[sp].set_visible(False)
-    axes[1].set_ylabel("码值")
-    axes[-1].set_xlabel("时间 / s（假设 fs = 75 Hz）")
-    fig.suptitle("小磁铁：3 条连续记录的对比", fontsize=11)
-    fig.tight_layout()
+    axes[1].set_ylabel("")
+    fig.subplots_adjust(hspace=0.12)
     fig.savefig(OUT / "small_three.png", dpi=300, bbox_inches="tight")
     plt.close(fig)
 
