@@ -332,25 +332,27 @@ def stage_process(json_path):
     return payload
 
 
-def fig_three(payload):
-    """小磁铁 3 条连续记录的上下排布对比：只画曲线，不加任何文字。"""
+def fig_three(payload, field="proc", fname="small_three.png", color="#c0392b"):
+    """小磁铁 3 条连续记录的上下排布对比：只画曲线，不加任何文字。
+
+    field="proc" 画处理后信号，field="raw" 画同一批记录的原始信号（图面格式完全一致）。
+    """
     trio = payload.get("small_three") or []
     if not trio:
         return
-    lo = min(min(t["proc"]) for t in trio)
-    hi = max(max(t["proc"]) for t in trio)
+    lo = min(min(t[field]) for t in trio)
+    hi = max(max(t[field]) for t in trio)
     pad = 0.08 * (hi - lo)
     fig, axes = plt.subplots(3, 1, figsize=(7.4, 5.6), sharex=True, sharey=True)
     for ax, t3 in zip(axes, trio):
-        proc = np.asarray(t3["proc"])
-        ax.plot(np.arange(len(proc)) / FS, proc, lw=1.3, color="#c0392b")
+        y = np.asarray(t3[field])
+        ax.plot(np.arange(len(y)) / FS, y, lw=1.3, color=color)
         ax.set_ylim(lo - pad, hi + pad)
         ax.tick_params(labelsize=8)
         for sp in ("top", "right"):
             ax.spines[sp].set_visible(False)
-    axes[1].set_ylabel("")
     fig.subplots_adjust(hspace=0.12)
-    fig.savefig(OUT / "small_three.png", dpi=300, bbox_inches="tight")
+    fig.savefig(OUT / fname, dpi=300, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -363,8 +365,9 @@ def stage_plot(payload):
         fig_fold(a, lim)
         fig_psd(a, lim)
     fig_noise(rows)
-    fig_three(payload)
-    print(f"wrote {OUT}/ (9 组图 + noise_budget.png + small_three.png)")
+    fig_three(payload, field="proc", fname="small_three.png", color="#c0392b")
+    fig_three(payload, field="raw", fname="small_three_raw.png", color="#c0392b")   # 与处理后那版完全同格式
+    print(f"wrote {OUT}/ (9 组图 + noise_budget.png + small_three.png + small_three_raw.png)")
 
 
 def main():
