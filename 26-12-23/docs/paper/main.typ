@@ -13,9 +13,8 @@
 
 == G. 人体MEC信号测量
 
-#include "sections/01_intro.typ"
-#include "sections/02_equipment.typ"
-#include "sections/03_subject.typ"
-#include "sections/04_field.typ"
-#include "sections/05_acquisition.typ"
-#include "sections/06_results.typ"
+#include "sections/01_intro.typ"      // 整体说明
+#include "sections/02_subject.typ"     // 受试者与测量布置
+#include "sections/03_field.typ"       // 磁场条件
+#include "sections/04_acquisition.typ" // 数据采集与处理
+#include "sections/05_results.typ"     // 测量结果
