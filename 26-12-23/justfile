@@ -26,8 +26,8 @@ build:
         --font-path "$(dirname "$MEC_CJK_FONT")" \
         docs/paper/main.typ ref/out/section.pdf
 
-# 取图 + 编译
-run: figs build
+# 当前阶段只编译框架（图像尚未确定，取图配方保留待用）
+run: build
 
 # 清掉取图与编译产物
 clean:

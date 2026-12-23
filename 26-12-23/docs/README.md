@@ -2,14 +2,20 @@
 
 ## 目标
 
-为论文《基于 EIT 电导率先验的磁电耦合血流成像系统》撰写实验章节中的
-**V-G 人体 MEC 信号测量**一节：给出三组磁场条件（小磁铁 / 平板 / 空白对照）下的
-人体测量配置、处理流程、结果与讨论。本轮只产出该 section，不产生新实验数据。
+为论文《基于 EIT 电导率先验的磁电耦合血流成像系统》撰写 **V-G 人体 MEC 信号测量**一节。
+本轮**只搭框架**：阅读新加入的五篇参考文献，总结它们如何写"人体在体实验"，
+并给出本节的小节骨架与图表占位符；正文与图像等用户确定方案后再填。
 
 ## 数据与输入
 
 - 论文草稿：`../raw/refs/mec_paper_draft.pdf`（用户提供，只读入库）
-- 草稿文本：`../ref/papers/draft.txt`（pdftotext 提取，不入库）
+- 新加入的五篇参考文献（均在 `../raw/refs/`，只读）：
+  - `Magneto-Plethysmographic_Sensor_for_Peripheral_Blood_Flow_Velocity.pdf`
+  - `Non-invasive_heart_rate_monitoring_system_using_giant_magneto_resistance_sensor.pdf`
+  - `Imaging_forearm_blood_flow_with_pulse-ox_gated_electrical_impedance_tomography.pdf`
+  - `Influence_of_Excitation_Frequency_on_the_Performance_of_Peripheral_Blood_Flow_Imaging_using_Electrical_Impedance_Tomography.pdf`
+  - `Comparison of three artificial models of the magnetohydrodynamic effect on the electrocardiogram.pdf`
+- 文本提取与写法梳理：`../ref/papers/*.txt`（不入库）、[`REFS_INVIVO.md`](REFS_INVIVO.md)
 - 图：`../ref/figures/`（由 `just run 26-12-23` 从分析实验复制，不入库）
   - `fig1_space_small.png`、`fig2_space_plates.png` ← `26-12-02_analysis`
   - `raw4_*`、`fold_*`、`noise_budget.png` ← `26-12-20_analysis`
@@ -17,17 +23,24 @@
 
 ## 方法
 
-Typst 排版（`docs/paper/main.typ`），中文字体用 devShell 提供的文泉驿微米黑
-（`MEC_CJK_FONT`）。章节结构：
+**工作流（本轮的约定）**
 
-| 小节 | 内容 |
+1. 先读参考文献，总结其"人体在体实验"的写法 → [`REFS_INVIVO.md`](REFS_INVIVO.md)；
+2. 只定大框架：`docs/paper/main.typ` 中仅有小节标题 + 待填提示（黄色块）+ 图表占位框（虚线）；
+3. **图像暂不绘制**，正文用占位符；等绘制方案确定后再替换为 `image(...)`。
+
+框架（已写入 `main.typ`）：
+
+| 小节 | 计划内容 |
 | --- | --- |
-| G.1 | 受试者、体位、电极与三种磁场条件 |
-| G.2 | 数据采集与离线处理链、SNR 定义与口径 |
-| G.3 | 三种条件下的结果（表 1 + 原始信号 + 相位折叠） |
-| G.4 | 伪影与噪声分解（`noise_budget`） |
-| G.5 | 与仿体实验的对比 |
-| G.6 | 局限性与改进方向 |
+| G.1 | 受试者与测量条件 |
+| G.2 | 传感器与磁场布置（图 G-1 占位） |
+| G.3 | 参考信号与同步（图 G-2 占位） |
+| G.4 | 采集参数（表 G-1 占位） |
+| G.5 | 数据处理与质量判据 |
+| G.6 | 结果（图 G-3/G-4/G-5 + 表 G-2 占位） |
+| G.7 | 讨论与局限 |
+| G.8 | 本节小结 |
 
 ## 参数与环境
 
@@ -44,26 +57,23 @@ just -f 26-12-23/justfile figs           # 只取图
 just clean 26-12-23                      # 清 ref/
 ```
 
-## 结果
+## 结果（本轮）
 
-- 编译产物：`../ref/out/section.pdf`（约 3 页：正文 + 1 表 + 4 图）
-- 关键结论（草稿口径）：
-  1. 空白对照（无磁场）仍存在准周期成分（模板峰谷差 5.4 counts，r = 0.85），说明人体测量
-     混有场无关来源；
-  2. 平板组幅度与空白接近（6.7 vs 5.4），扣除基线后场相关成分约 1.3 counts；
-     小磁铁组 18.6 counts，扣除后约 13.2 counts，相差一个数量级；
-  3. fs/5 伪影在空白 3.8、平板 4.0、小磁铁 15.7 counts → 该伪影部分与磁场相关；
-  4. 人体 SNR 2.67（约 8.5 dB）远低于仿体链路测试的 39.2 dB，差距来自场强/深度、
-     场无关干扰与 8 位量化。
+- 编译产物：`../ref/out/section.pdf`（3 页，仅框架与占位符，无正文、无图像）
+- `REFS_INVIVO.md`：五篇文献的受试者/部位/参考信号/同步/指标/呈现方式对照表，
+  以及共有写作骨架（9 条）与三条可借鉴做法
 
-## 待办
+> 上一版填满内容的草稿已按用户要求推翻，仅保留本文档的流程记录与参考文献梳理。
 
-- 图 1（场分布）来自 `26-12-02_analysis`，图内坐标轴仍为英文，与其余中文图不一致，待统一；
-- 表 1 的数值需在数据复核后与 `26-12-20_analysis/code-draft/output/cases.csv` 对齐；
-- 本 section 的参考文献编号、与 §IV/V 其它小节的交叉引用需在并入全文时补；
-- 采样率（≈75 Hz）仍为反推值，若后续标定需同步修改 §G.1 与 §G.5 的表述。
+## 待办（等用户定）
+
+- 定每一节写什么、写多细（尤其是否引入参考信号、是否报告空白对照）；
+- 确定图 G-1…G-5 的绘制方案后再出图，并替换占位符；
+- 表 G-1/G-2 的字段需与 `26-12-20_analysis/code-draft/output/cases.csv` 对齐；
+- 采样率（≈75 Hz）仍为反推值，定稿前需明确表述口径。
 
 ## 变更记录
 
-- 26-12-23：建立目录；论文草稿入库并提取文本；搭建 Typst 工程与 `just` 取图/编译流程；
-  完成 V-G 节草稿（6 小节、1 表、4 图）。
+- 26-12-23：建立目录；论文草稿入库并提取文本；搭建 Typst 工程与 `just` 编译流程。
+- 26-12-23：按用户要求**推翻**首版全文草稿；改为"先读文献 → 只定框架 → 图用占位符"的工作流；
+  新增 `REFS_INVIVO.md`（五篇在体实验写法对照），`main.typ` 改为纯框架。
