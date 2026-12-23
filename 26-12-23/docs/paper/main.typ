@@ -46,6 +46,14 @@
   caption: label,
 )
 
+#let photoph(label, h: 3.4cm) = block(
+  width: 100%,
+  height: h,
+  stroke: (paint: rgb("#9aa0a6"), thickness: 0.8pt, dash: "dashed"),
+  radius: 3pt,
+  align(center + horizon, text(size: 8.5pt, fill: rgb("#5f6368"))[照片占位 #label]),
+)
+
 #let todo(body) = block(
   width: 100%,
   inset: 6pt,
@@ -73,10 +81,19 @@
   才能产生可被体表电极拾取的感应电位。
   *电极怎么放*：贴附于上表面、位置固定，便于三次测量之间的可比性；
   布置方式与前文仿体装置保持一致，使人体系与仿体系唯一的差别落在"被测对象"上。
+  *场景怎么呈现*：三种条件各配一张实拍照片（同机位、能看清电极与磁体位置），
+  见图 11；文字只描述与物理相关的那几处（电极贴近浅表动脉、磁场方向与血流垂直）。
   *由此引出下一段*：同样的电极，接下来要比较三种不同的磁场条件。
 ]
 
-#figph([图 11. 人体测量布置])
+#figure(
+  grid(columns: 3, gutter: 6pt,
+    photoph[(a) 空白对照],
+    photoph[(b) 小磁铁],
+    photoph[(c) 平板磁铁],
+  ),
+  caption: [图 11. 三种条件下的实测场景：(a) 无磁场（空白对照）；(b) 小磁铁；(c) 平板磁铁。],
+)
 
 *2) 磁场条件:* #todo[
   *为什么要三种条件*：单一磁场下"测到了什么"无法归因，因此设置
