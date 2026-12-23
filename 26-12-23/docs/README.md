@@ -53,9 +53,21 @@
 结果段按"证据 → 结论"排序（先波形证明有搏动，再折叠证明可重复，再对比证明随场变化，
 最后空白对照证明有多少与场无关），数值只在结论需要时引用、完整数值进表。
 
+## 强制约束（排版）
+
+| 项 | 约束 | 实现 |
+| --- | --- | --- |
+| 西文字体 | **Times New Roman** | devShell 引入 `pkgs.corefonts`（含 Times New Roman）；该包为 unfree，flake 用 `allowUnfreePredicate` **按包名放行**，不改用户系统级 `nixpkgs.config` |
+| 中文字体 | **宋体** | `pkgs.source-han-serif` 的思源宋体（SimSun 不可分发；若目标模板环境已装 SimSun，可在字体表前追加 `"SimSun"`） |
+| 中西文间距 | **不加任何空格** | `set text(cjk-latin-spacing: none)`；同时正文按**单行段落**书写，避免硬换行被渲染成空格 |
+
+字体路径由 devShell 注入：`MEC_SERIF_LATIN_DIR`（corefonts）、`MEC_SERIF_CJK_DIR`（思源宋体）；
+`justfile` 的 `build` 用 `--font-path` 传入这两个目录。已用 `pdffonts` 确认 PDF 嵌入
+`TimesNewRomanPSMT` 与 `SourceHanSerifSC`。
+
 ## 参数与环境
 
-- 环境：`nix develop`（`flake.nix` 提供 python/uv/just/typst/字体）
+- 环境：`nix develop`（`flake.nix` 提供 python/uv/just/typst/corefonts/思源宋体）
 - 无随机性
 
 ## 复现

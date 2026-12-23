@@ -23,6 +23,8 @@ build:
     mkdir -p {{justfile_directory()}}/ref/out
     cd {{justfile_directory()}} && typst compile \
         --root {{justfile_directory()}} \
+        --font-path "$MEC_SERIF_LATIN_DIR" \
+        --font-path "$MEC_SERIF_CJK_DIR" \
         --font-path "$(dirname "$MEC_CJK_FONT")" \
         docs/paper/main.typ ref/out/section.pdf
 

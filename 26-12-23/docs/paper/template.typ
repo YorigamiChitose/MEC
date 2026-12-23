@@ -5,8 +5,15 @@
 
 #let paper(body) = {
   set page(paper: "a4", margin: (x: 2.2cm, y: 2.4cm), numbering: "1")
-  set text(font: ("New Computer Modern", "WenQuanYi Micro Hei"), size: 10.5pt,
-    lang: "zh", region: "cn")
+  // 【强制约束】西文 Times New Roman，中文宋体（优先真宋体，其次思源宋体）；
+  // 中西文之间不插入任何空白（关闭 Typst 的自动间距）
+  set text(
+    // 西文：Times New Roman（corefonts）；中文：思源宋体（SimSun 不可分发，
+    // 若目标模板所在环境装有 SimSun，可在前面追加 "SimSun"）
+    font: ("Times New Roman", "Source Han Serif SC"),
+    size: 10.5pt, lang: "zh", region: "cn",
+    cjk-latin-spacing: none,
+  )
   set par(justify: true, leading: 0.78em, spacing: 0.9em, first-line-indent: 2em)
 
   show heading.where(level: 1): it => {
