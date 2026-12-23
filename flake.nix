@@ -16,7 +16,8 @@
             pkgs.uv
             pkgs.just
             pkgs.git
-            pkgs.wqy_microhei          # 绘图用中文字体（matplotlib 通过 MEC_CJK_FONT 加载）
+            pkgs.wqy_microhei          # 绘图/排版用中文字体（MEC_CJK_FONT）
+            pkgs.typst                 # 论文 section 用 Typst 排版
           ];
 
           env = {

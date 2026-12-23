@@ -1,0 +1,35 @@
+# 26-12-23 实验入口：论文 section 的 Typst 排版（不产生新实验数据）。
+# 只从仓库根调用：just run 26-12-23 / just -f 26-12-23/justfile figs / build
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# 从各分析实验取图到 ref/figures（ref/ 不入库）
+figs:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    a={{justfile_directory()}}
+    root=$(cd "$a/.." && pwd)
+    cd "$root"
+    just run 26-12-20_analysis
+    mkdir -p "$a/ref/figures"
+    cp 26-12-20_analysis/code-draft/output/{raw4,fold}_{blank,small,plates}.png \
+       26-12-20_analysis/code-draft/output/{noise_budget,small_three,small_three_raw}.png \
+       26-12-02_analysis/code-draft/output/fig{1_space_small,2_space_plates}.png \
+       "$a/ref/figures/"
+    chmod u+w "$a"/ref/figures/*.png
+    echo "copied $(ls "$a/ref/figures" | wc -l) figures -> ref/figures"
+
+# 编译 section（输出到 ref/out/section.pdf，不入库）
+build:
+    mkdir -p {{justfile_directory()}}/ref/out
+    cd {{justfile_directory()}} && typst compile \
+        --root {{justfile_directory()}} \
+        --font-path "$(dirname "$MEC_CJK_FONT")" \
+        docs/paper/main.typ ref/out/section.pdf
+
+# 取图 + 编译
+run: figs build
+
+# 清掉取图与编译产物
+clean:
+    rm -rf {{justfile_directory()}}/ref {{justfile_directory()}}/code-draft/output
+    @echo "cleaned {{justfile_directory()}}"
