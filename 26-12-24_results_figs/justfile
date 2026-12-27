@@ -1,0 +1,35 @@
+# 26-12-24_results_figs 实验入口（论文 §V-G-4)「测量结果」的两张图）。
+# 只从仓库根调用：just run 26-12-24_results_figs / just plot ... / just clean ...
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# 从上游分析目录取数到 ref/（ref/ 不入库；不复制原始记录）
+ref:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    a={{justfile_directory()}}
+    up=$(cd "$a/.." && pwd)/26-12-20_analysis
+    src="$up/code-draft/output/analysis.json"
+    [[ -f "$src" ]] || { echo "缺 $src：先运行 just run 26-12-20_analysis" >&2; exit 1; }
+    rm -rf "$a/ref"
+    mkdir -p "$a/ref"
+    cp "$src" "$a/ref/analysis.json"
+    for d in mec20 mec15 mec21; do
+        [[ -f "$up/ref/$d/best_segment.csv" ]] || { echo "缺 $up/ref/$d/best_segment.csv：先运行 just run 26-12-20_analysis" >&2; exit 1; }
+        mkdir -p "$a/ref/$d"
+        cp "$up/ref/$d/best_segment.csv" "$a/ref/$d/"
+    done
+    chmod -R u+w "$a/ref"
+    echo "== ref/ 就绪（analysis.json + 3×best_segment.csv）"
+
+# 出图（图15、图16）
+run: ref
+    cd {{justfile_directory()}}/code-draft && uv run --project {{justfile_directory()}}/.. python main.py
+
+# 只重绘：复用 output/*.csv，不重新读 ref
+plot:
+    cd {{justfile_directory()}}/code-draft && uv run --project {{justfile_directory()}}/.. python main.py --stage plot
+
+# 清掉 ref/ 与生成物
+clean:
+    rm -rf {{justfile_directory()}}/ref {{justfile_directory()}}/code-draft/output
+    @echo "cleaned {{justfile_directory()}}"
