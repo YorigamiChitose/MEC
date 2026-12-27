@@ -1,0 +1,16 @@
+# 分析实验白名单：默认忽略，逐项放行
+/*
+!/.gitignore
+!/justfile
+!/raw/
+!/code-draft/
+!/docs/
+
+# 生成物与上游取数区：一律不入库
+/ref/
+/code-draft/output/
+.venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/

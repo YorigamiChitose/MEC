@@ -1,0 +1,69 @@
+# 26-12-24_sigproc_analysis 实验入口（纯分析：论文「数据采集与处理」一节的处理链与伪影图）。
+# 只从仓库根调用：just run 26-12-24_sigproc_analysis / just clean 26-12-24_sigproc_analysis
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# 从上游实验重新生成 ref/（ref/ 不入库）
+ref:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    a={{justfile_directory()}}
+    root=$(cd "$a/.." && pwd)
+    cd "$root"
+    echo "== mec 26-11-15 -> ref/mec15"
+    just run 26-11-15 --out "$a/ref/mec15"
+    echo "== mec 26-11-21 -> ref/mec21"
+    just run 26-11-21 --out "$a/ref/mec21"
+    echo "== blank 26-12-20 -> ref/mec20"
+    just run 26-12-20 --out "$a/ref/mec20"
+    echo "== 三组对照数值（用于交叉校验）-> ref/analysis_ref.json"
+    src="$root/26-12-20_analysis/code-draft/output/analysis.json"
+    [[ -f "$src" ]] || { echo "缺 $src：先运行 just run 26-12-20_analysis" >&2; exit 1; }
+    cp "$src" "$a/ref/analysis_ref.json"
+    chmod u+w "$a/ref/analysis_ref.json"
+
+# 取数 + 计算 + 出图
+run: ref
+    cd {{justfile_directory()}}/code-draft && uv run --project {{justfile_directory()}}/.. python main.py
+
+# 只重绘：读 output/chain.json，不取数、不重算
+plot:
+    cd {{justfile_directory()}}/code-draft && uv run --project {{justfile_directory()}}/.. python main.py --stage plot
+
+# 清掉 ref/ 与产物
+clean:
+    rm -rf {{justfile_directory()}}/ref {{justfile_directory()}}/code-draft/output
+    @echo "cleaned {{justfile_directory()}}"
+
+# 打包交付：纯文字稿 + 按关键参数重命名的图片 + 表 1 的 CSV → code-draft/output/*.zip
+package:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    a={{justfile_directory()}}
+    out="$a/code-draft/output"
+    stage="$out/package"
+    [[ -f "$out/chain.json" ]] || { echo "缺 $out/chain.json：先运行 just run 26-12-24_sigproc_analysis" >&2; exit 1; }
+    rm -rf "$stage"; mkdir -p "$stage"
+    cp "$a/docs/section3_acquisition.txt" "$stage/section3_acquisition.txt"
+    cp "$out/fig_artifact3.png" "$stage/fig13_artifact_fs75_5samples_3conditions.png"
+    cp "$out/fig_chain.png"     "$stage/fig14_chain_fs75_blank_seg20_4steps.png"
+    cp "$out/table1.csv"        "$stage/table1_acquisition_processing_params.csv"
+    ( cd "$stage" && zip -q -9 "$out/26-12-24_section3_acquisition.zip" \
+        section3_acquisition.txt \
+        fig13_artifact_fs75_5samples_3conditions.png \
+        fig14_chain_fs75_blank_seg20_4steps.png \
+        table1_acquisition_processing_params.csv )
+    echo "written $out/26-12-24_section3_acquisition.zip"
+    unzip -l "$out/26-12-24_section3_acquisition.zip"
+
+# 把论文用的图13/图14 替换到论文工程（路径可用 PAPER_SECTIONS 覆盖）
+paper:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    a={{justfile_directory()}}
+    out="$a/code-draft/output"
+    dst="${PAPER_SECTIONS:-/mnt/e/Master/07-自编写/real-experiment/sections}"
+    [[ -f "$out/fig_artifact3.png" && -f "$out/fig_chain.png" ]] || { echo "缺 $out/fig_*.png：先 just plot 26-12-24_sigproc_analysis" >&2; exit 1; }
+    [[ -d "$dst" ]] || { echo "没有 $dst" >&2; exit 1; }
+    cp "$out/fig_artifact3.png" "$dst/fig13_artifact_fs75_5samples_3conditions.png"
+    cp "$out/fig_chain.png"     "$dst/fig14_chain_fs75_blank_seg20_4steps.png"
+    echo "copied fig13/fig14 -> $dst"

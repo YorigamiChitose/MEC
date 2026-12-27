@@ -1,0 +1,19 @@
+# 26-12-24_sigproc_analysis 的输入指针：只记录路径与 sha256，不复制原始数据。
+# 上游产物由本目录 justfile 的 `ref` 配方重新生成到 ref/（不入库）。
+
+[upstream]
+mec15_manifest = { path = "26-11-15/docs/manifest.csv", sha256 = "4079876ee4d4a5b01eee2e4ae65b74cc907ff48644402b0fb2a4b7013256e9e8" }
+mec21_manifest = { path = "26-11-21/docs/manifest.csv", sha256 = "d67e93c8d58e47e620afeb4f987499299be01e20d9937c395048a289470d6079" }
+mec20_manifest = { path = "26-12-20/docs/manifest.csv", sha256 = "c6bd09372c812f52ae68b565be8b3d0e94d1d4d880d665f97a20ece12fc906c6" }
+
+[derived]
+mec15 = "ref/mec15/{metrics.csv,best_segment.csv,segNN.mat}"
+mec21 = "ref/mec21/{metrics.csv,best_segment.csv,segNN.mat}"
+mec20 = "ref/mec20/{metrics.csv,best_segment.csv,segNN.mat}"
+analysis_ref = "ref/analysis_ref.json（来自 26-12-20_analysis/code-draft/output/analysis.json）"
+
+[convention]
+fs_hz = 75.0
+fs_note = "由心动周期反推的名义值，未独立标定；所有以 Hz 表述的频率均按此换算"
+artifact_period_samples = 5
+artifact_nominal_hz = 15.0
