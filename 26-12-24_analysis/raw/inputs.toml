@@ -1,0 +1,17 @@
+# 26-12-24_analysis 的输入指针：只记录路径与 sha256，不复制数据。
+# 上游产物由本目录 justfile 的 `ref` 配方重新生成到 ref/（不入库）。
+
+[upstream]
+mag_small_raw = { path = "26-12-02/raw/raw_data.toml", sha256 = "b487544888676ebd30e8d4cd9c8200633da4fecbcabfd37600f18b0dd5ebbc39" }
+mag_plates_raw = { path = "26-12-01/raw/plate_gap5cm.toml", sha256 = "6c572d4dd461a3b0ea89693f2b06bdfac59e6c587f53147947baadf91b92a553" }
+
+[derived]
+mag_small = "ref/mag_small/field_fitted.csv"
+mag_plates = "ref/mag_plates/field_fitted.csv"
+
+[geometry]
+r_arm_cm = 2.0
+magnet_height_cm = 1.0
+plate_gap_cm = 5.0
+window_x_cm = [-2.5, 2.5]
+window_d_cm = [0.0, 5.0]

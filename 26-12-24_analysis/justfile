@@ -1,0 +1,28 @@
+# 26-12-24_analysis 实验入口（纯分析：两种磁场条件的场分布对照图）。
+# 只从仓库根调用：just run 26-12-24_analysis / just clean 26-12-24_analysis
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# 从上游实验重新生成 ref/（ref/ 不入库）
+ref:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    a={{justfile_directory()}}
+    root=$(cd "$a/.." && pwd)
+    cd "$root"
+    echo "== field 26-12-02 -> ref/mag_small"
+    just run 26-12-02 --plot --out "$a/ref/mag_small" --csv field_fitted.csv --png field_fitted.png
+    echo "== field 26-12-01 -> ref/mag_plates"
+    just run 26-12-01 --compare --out "$a/ref/mag_plates"
+
+# 取数 + 出图
+run: ref
+    cd {{justfile_directory()}}/code-draft && uv run --project {{justfile_directory()}}/.. python main.py
+
+# 只重绘：ref/ 已在时不重新取数
+plot:
+    cd {{justfile_directory()}}/code-draft && uv run --project {{justfile_directory()}}/.. python main.py
+
+# 清掉 ref/ 与产物
+clean:
+    rm -rf {{justfile_directory()}}/ref {{justfile_directory()}}/code-draft/output
+    @echo "cleaned {{justfile_directory()}}"
