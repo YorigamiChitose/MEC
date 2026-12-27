@@ -54,3 +54,8 @@ clean-all:
     rm -rf __pycache__ .ruff_cache .pytest_cache results common/figures
     find . -name '*.pyc' -not -path './.venv/*' -not -path './.direnv/*' -delete
     echo "cleaned top-level artifacts and caches"
+# 调用子目录里的任意 recipe：just do 26-12-24_sigproc_analysis plot
+# （run/clean 已有同名配方；plot、paper 等只在此形式下可用）
+do target recipe *args:
+    @[[ -f {{target}}/justfile ]] || { echo "no such experiment: {{target}}" >&2; exit 1; }
+    just -f {{target}}/justfile {{recipe}} {{args}}
