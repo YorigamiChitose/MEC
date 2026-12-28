@@ -13,7 +13,7 @@
    → 多谐波定基频 → 折叠/互相关集成 → 指标与图
 
 数据：每份记录含变量 `p`，1×750 uint8（8-bit ADC 码，非 µV），无时间戳；
-采样率按心动周期反推为 FS ≈ 75 Hz。原始文件名与采集时间见 `docs/manifest.csv`。
+采样率为 FS = 125 Hz（硬件确认；750 点 = 6.0 s）。原始文件名与采集时间见 `docs/manifest.csv`。
 """
 
 from __future__ import annotations
@@ -32,15 +32,15 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from scipy import signal
 
-FS = 75.0                  # Hz，由心动周期反推
+FS = 125.0                 # Hz，MEC 采集采样率（已确认）
 NPTS = 160                 # 折叠/集成的相位分辨率
 NQ = 5                     # fs/5 伪影周期（采样点）
-P_RANGE = (50.0, 100.0)    # 基频搜索范围（采样点）；上限排除 >90 bpm 的机械干扰
+P_RANGE = (50.0, 100.0)    # 基频搜索范围（采样点，125 Hz 下 0.40–0.80 s = 75–150 bpm）
 PEAK_DIST = 55             # 心搏起点最小间隔（采样点）
-PEAK_MIN, PEAK_MAX = 55, 110   # 相邻搏动间隔的合理范围（≈41–82 bpm @ fs 75 Hz）
+PEAK_MIN, PEAK_MAX = 55, 110   # 相邻搏动间隔的合理范围（≈68–136 bpm @ fs 125 Hz）
 NBEAT = 5                  # 展示用连续搏动数
 
-MAX_GAP_S = 10.0           # 记录间隔超过它 → 认为采集断开，另起片段（= 窗口长度 / fs）
+MAX_GAP_S = 750 / FS       # 记录间隔超过它 → 认为采集断开，另起片段（= 窗口长度 / fs = 6 s）
 SIM_TOL = 1                # 重叠判定容差（ADC count）
 SIG_CORR = 0.95            # 去噪后波形相关 ≥ 该值 → 视为同一段数据的重复保存
 OVERLAP_MATCH = 0.95       # 重叠拼接要求的吻合率
