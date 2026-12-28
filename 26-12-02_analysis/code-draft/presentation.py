@@ -25,7 +25,7 @@ R_ARM = 2.0        # 手臂半径 (cm)
 ELECTRODE_GAP = 0.1  # 小磁铁接触电极离磁铁表面 (cm)
 SKIN_GAP = 0.2     # 磁铁表面到皮肤 (cm)，小磁铁专用
 MAGNET_H = 1.0     # 26-12-02 场图的 z 原点在木板，磁铁占 0–1 cm
-FS = 75.0          # MEC 采样率 (Hz)
+FS = 125.0         # MEC 采样率 (Hz，已确认)
 
 SMALL = "#c0392b"
 PLATE = "#1f6fd0"
@@ -151,7 +151,7 @@ def fig_depth(path):
 
 
 def fig_spectrum(path):
-    """图 4：两条**原始**波形的频谱（对数纵轴）：心搏峰与 15 Hz 锯齿同时可见。"""
+    """图 4：两条**原始**波形的频谱（对数纵轴）：心搏峰与 25 Hz 锯齿同时可见。"""
     raw_s, _ = load_trace(REF / "mec15" / "best_segment.csv")
     raw_p, _ = load_trace(REF / "mec21" / "best_segment.csv")
 
@@ -161,7 +161,7 @@ def fig_spectrum(path):
                                     detrend="linear", nfft=4096)
         ax.semilogy(f, np.sqrt(pxx), lw=1.2, color=c,
                     label="small magnet" if c == SMALL else "two plates")
-    ax.set_xlim(0, 20)
+    ax.set_xlim(0, 30)
     ax.set_xlabel("frequency / Hz")
     ax.set_ylabel("amplitude (a.u.)")
     ax.legend(frameon=False, fontsize=8)

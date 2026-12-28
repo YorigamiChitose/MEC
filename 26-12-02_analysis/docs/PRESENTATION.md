@@ -41,7 +41,7 @@
 
 ---
 
-## 图 4　原始信号的频谱（约 1 Hz 的搏动峰 与 15 Hz 的设备伪影峰）
+## 图 4　原始信号的频谱（约 1.6–1.8 Hz 的搏动峰 与 25 Hz 的设备伪影峰）
 
 ![p4](../code-draft/output/present/p4_spectrum.png)
 
