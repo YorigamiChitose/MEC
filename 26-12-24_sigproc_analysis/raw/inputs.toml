@@ -13,7 +13,7 @@ mec20 = "ref/mec20/{metrics.csv,best_segment.csv,segNN.mat}"
 analysis_ref = "ref/analysis_ref.json（来自 26-12-20_analysis/code-draft/output/analysis.json）"
 
 [convention]
-fs_hz = 75.0
-fs_note = "由心动周期反推的名义值，未独立标定；所有以 Hz 表述的频率均按此换算"
+fs_hz = 125.0
+fs_note = "硬件确认的采样率；所有以 Hz 表述的频率均按此换算"
 artifact_period_samples = 5
-artifact_nominal_hz = 15.0
+artifact_nominal_hz = 25.0

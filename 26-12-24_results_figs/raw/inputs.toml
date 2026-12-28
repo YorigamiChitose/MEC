@@ -2,7 +2,7 @@
 # 上游产物由本目录 justfile 的 `ref` 配方取入 ref/（不入库）。
 
 [upstream]
-analysis_json = { path = "26-12-20_analysis/code-draft/output/analysis.json", sha256 = "e09e21f733369044b5523d5cdfe916301965064f65dfbd6428cbde8f962ad6e6" }
+analysis_json = { path = "26-12-20_analysis/code-draft/output/analysis.json", sha256 = "b9fe909a4c867d4940e74842a50eafe8b25ee6d7bbfc6815d0ecd679f8fe2908" }
 mec20_best = { path = "26-12-20_analysis/ref/mec20/best_segment.csv", sha256 = "c03b7c2110ffda5763e25e3de7a7d1a3ef2a0127d98c10d6354b128b13051f5b" }
 mec15_best = { path = "26-12-20_analysis/ref/mec15/best_segment.csv", sha256 = "10b0fbdebd5aae89d083df1bf9840b4bbf5578f5a3a651de82eef623e3daaa6c" }
 mec21_best = { path = "26-12-20_analysis/ref/mec21/best_segment.csv", sha256 = "29916e7c88ae733a93dd68c77448c26fdf63e87fa1bb94f4597b921a66914d3e" }
@@ -13,8 +13,8 @@ fig16 = "code-draft/output/fig16_fold_psd_3cond.png（相位折叠 + 频谱，�
 values = "code-draft/output/fig_values.csv（图注引用的全部数值）"
 
 [convention]
-fs_hz = 75.0
-fs_note = "由心动周期反推的名义值，未独立标定；所有以 Hz 表述的频率均按此换算"
+fs_hz = 125.0
+fs_note = "硬件确认的采样率；所有以 Hz 表述的频率均按此换算"
 column_width_in = 3.4    # 双列排版单栏宽（≈8.6 cm）
 page_width_in = 7.0      # 双列排版通栏宽（≈17.8 cm）
 panel_order = "行优先：每行一组条件，左列相位折叠、右列频谱"
