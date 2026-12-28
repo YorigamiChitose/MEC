@@ -10,7 +10,7 @@
       code-draft/output/fig_values.csv   图中出现的全部数值（逐位取自 analysis.json）
 
 口径
-- fs = 75 Hz 为反推名义值；周期 p、模板 p2p、r、SNR、谱峰位置一律直接读 analysis.json，本脚本不重算。
+- fs = 125 Hz（硬件确认）；周期 p、模板 p2p、r、SNR、谱峰位置一律直接读 analysis.json，本脚本不重算。
 - 图15 用 processed_counts，窗口取 analysis.json 的 span，与图13 左列是同一窗口，便于对照。
 - 图16 右列用 periodogram(raw - mean, fs, hann, nfft=4096) 取平方根，与上游 fig_psd 同法。
 - 三组同类面板共用纵轴；面板按行编号（每行一组，左侧折叠、右侧频谱）。
@@ -36,7 +36,7 @@ from scipy import signal  # noqa: E402
 REF = Path(__file__).resolve().parents[1] / "ref"
 OUT = Path(__file__).resolve().parent / "output"
 
-FS = 75.0                 # 反推名义采样率
+FS = 125.0                # MEC 采样率（Hz，已确认）
 W_SINGLE = 3.4            # 双列排版的单栏宽（in）
 W_DOUBLE = 7.0            # 双列排版的通栏宽（in）
 
@@ -155,7 +155,7 @@ def fig_fold_psd(cases: list[dict]) -> None:
     for c in cases:
         f, pxx = signal.periodogram(c["raw"] - c["raw"].mean(), fs=FS,
                                     window="hann", nfft=4096)
-        band = (f > 0.2) & (f <= 22.0)
+        band = (f > 0.2) & (f <= 40.0)
         spec.append((f[band], np.sqrt(pxx[band])))
     spec_hi = max(float(v.max()) for _, v in spec)
 
@@ -180,12 +180,12 @@ def fig_fold_psd(cases: list[dict]) -> None:
         ax = axes[i, 1]
         f, v = spec[i]
         ax.semilogx(f, v, lw=0.7, color=c["color"])
-        ax.axvline(15.0, color="0.45", lw=0.6, ls="--", zorder=0)
-        ax.set_xlim(0.2, 22.0)
+        ax.axvline(FS / 5.0, color="0.45", lw=0.6, ls="--", zorder=0)
+        ax.set_xlim(0.2, 40.0)
         ax.set_ylim(0, spec_hi * 1.05)
         ax.text(0.015, 0.84, f"({chr(ord('b') + 2 * i)})", transform=ax.transAxes, fontsize=7)
         if i == 0:
-            ax.text(15.6, spec_hi * 0.55, "15 Hz", fontsize=6, color="0.35")
+            ax.text(FS / 5.0 + 0.6, spec_hi * 0.55, f"{FS / 5:.0f} Hz", fontsize=6, color="0.35")
         if i == 2:
             ax.set_xlabel("Frequency / Hz")
         if i == 1:
