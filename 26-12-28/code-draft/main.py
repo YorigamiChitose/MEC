@@ -28,12 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "common" / "code" / "mec_ecg"))
 import mec_ecg  # noqa: E402
 
-# 今天的采集参数（用户确认）：MEC 125 Hz，脉搏 500 Hz。
-# common/code/mec_ecg 为历史实验（75 Hz 假设）保留不动，这里在当日脚本内覆盖采样率与点域搜索范围。
-mec_ecg.FS = 125.0
-mec_ecg.P_RANGE = (60.0, 160.0)      # 125 Hz 下对应约 47–125 bpm
-mec_ecg.PEAK_MIN, mec_ecg.PEAK_MAX = 55, 200
-
+# MEC 采样率已在 common/code/mec_ecg 中统一为 125 Hz；脉搏 500 Hz 见下方常量。
 DAY = Path(__file__).resolve().parents[1]
 FS_PULSE = 500.0  # 说明书确认：500 Hz
 PULSE_PREFIX_NOTE = ""
