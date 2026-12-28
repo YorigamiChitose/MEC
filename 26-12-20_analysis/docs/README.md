@@ -22,6 +22,7 @@
 - **三组对照（已实现）**：每组取最优段 → 4 周期原始图 / 相位折叠图 / 频谱；
   计算周期、模板 p2p、电极处场强、SNR（假设搏动即血流），并分解 fs/5 伪影、
   残差噪声、单点尖峰、基线漂移。
+- 采样率与滤波参数：`FS = 125 Hz`（硬件确认）；其余点域参数沿用 `common/code/mec_ecg`。
 - 后续候选方向：锁相/相位平均、正反相减、fs/5 伪影建模与陷波、差分与共模抑制。
 
 ## 参数与环境
@@ -50,7 +51,7 @@ just clean 26-12-20_analysis               # 清理 ref/ 与 output/
 ## 结果
 
 - `code-draft/output/{raw4,fold,psd}_{blank,small,plates}.png`：9 张单图（每组 3 张），
-  **同类图共用同一比例尺**（raw4: 63.5–109.5 counts / 0–4 个周期；fold: −13.6–8.8；psd: 0–12.6 / 0.2–22 Hz）
+  **同类图共用同一比例尺**（raw4: 63.4–111.6 counts / 0–4 个周期；fold: −13.6–8.8；psd: 0–9.8 / 0.2–40 Hz）
 - `code-draft/output/noise_budget.png`：三组伪影/噪声预算
 - `code-draft/output/analysis.json`：处理阶段的全部结果（绘图只读它）
 - `code-draft/output/cases.csv`：指标表
@@ -61,6 +62,8 @@ just clean 26-12-20_analysis               # 清理 ref/ 与 output/
 （对结论的定稿见 [`COMPARISON.md`](COMPARISON.md) §4–§5；本文档只保留流程与复现说明。）
 
 ## 变更记录
+
+- 26-12-28：按已确认的 MEC 采样率 125 Hz 重算（fs/5 = 25 Hz；心率 95.3 / 109.6 / 84.2 bpm；频谱横轴扩到 0–40 Hz）。
 
 - 26-12-20：三组对照分析落地（9 张单图 + 噪声预算 + 指标表），见 `COMPARISON.md`。
 - 26-12-02：两篇参考文献入库（`raw/refs/`）并提取文本，完成采集设备对比（`docs/REFS.md`）。

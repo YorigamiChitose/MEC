@@ -31,7 +31,7 @@ import mec_ecg as E  # noqa: E402
 
 REF = Path(__file__).resolve().parents[1] / "ref"
 OUT = Path(__file__).resolve().parent / "output"
-FS = 75.0          # 假设采样率（未实测）
+FS = 125.0         # 采样率（Hz，已确认）
 R_ARM = 2.0
 SKIN_GAP = 0.2
 MAGNET_H = 1.0
@@ -101,7 +101,7 @@ def analyse(case):
     f, pxx = signal.periodogram(raw - raw.mean(), fs=FS, window="hann", nfft=4096)
     band = (f > 0.2) & (f < 25)
     pk = f[band][np.argmax(pxx[band])]
-    art15 = float(np.sqrt(pxx[np.argmin(np.abs(f - 15.0))]))
+    art_fs5 = float(np.sqrt(pxx[np.argmin(np.abs(f - FS / 5.0))]))
     # 严格的 4 个周期：从第一个搏动起点起，长度 = 4p（不依赖检出了几个搏动）
     s0 = int(pairs[0][0])
     span = (s0, min(len(raw), s0 + int(round(4 * p))))
@@ -119,7 +119,7 @@ def analyse(case):
         art5_p2p=float(np.ptp(pat)),
         spikes_pct=float(np.mean(bad) * 100),
         drift_std=float(drift.std()),
-        spec_peak_hz=float(pk), spec_15hz=float(art15),
+        spec_peak_hz=float(pk), fs5_line_amp=float(art_fs5),
         **field_at_electrode(case),
     )
 
@@ -171,7 +171,7 @@ def pick_three_consecutive(raw_dir):
 
 SCALARS = ["key", "label", "color", "beats", "p", "period_s", "hr_bpm", "p2p_template",
            "p2p_raw4", "p2p_proc4", "r", "snr", "noise_floor", "art5_p2p", "spikes_pct",
-           "drift_std", "spec_peak_hz", "spec_15hz", "B_electrode", "B_skin", "B_1cm"]
+           "drift_std", "spec_peak_hz", "fs5_line_amp", "B_electrode", "B_skin", "B_1cm"]
 
 
 def to_jsonable(a):
@@ -208,7 +208,7 @@ def fig_raw4(a, lim):
     ax.set_ylim(lim["raw_y"])
     ax.set_xticks([0, 1, 2, 3, 4])
     ax.set_xlabel("心动周期数（1 = 一个周期，p ≈ "
-                  f"{a['p'] * 1000 / FS:.0f} ms @ fs=75 Hz）")
+                  f"{a['p'] * 1000 / FS:.0f} ms @ fs={FS:.0f} Hz）")
     ax.set_ylabel("原始 ADC 码值")
     ax.set_title(f"{a['label']}：连续 4 个周期的原始信号", fontsize=10)
     ax.grid(alpha=0.3)
@@ -242,11 +242,11 @@ def fig_fold(a, lim):
 # ---------------------------------------------------------------- 图 3：频域
 def fig_psd(a, lim):
     f, pxx = signal.periodogram(a["raw"] - a["raw"].mean(), fs=FS, window="hann", nfft=4096)
-    band = (f > 0.2) & (f <= 22)
+    band = (f > 0.2) & (f <= 40)
     fig, ax = plt.subplots(figsize=(7.4, 3.8))
     ax.semilogx(f[band], np.sqrt(pxx[band]), lw=0.9, color=a["color"])
-    ax.axvline(15.0, color="0.4", lw=0.8, ls="--")
-    ax.text(15.4, ax.get_ylim()[1] * 0.55, "15 Hz（fs/5）", fontsize=7.5, color="0.35")
+    ax.axvline(FS / 5.0, color="0.4", lw=0.8, ls="--")
+    ax.text(FS / 5.0 + 0.4, ax.get_ylim()[1] * 0.55, f"{FS / 5:.0f} Hz（fs/5）", fontsize=7.5, color="0.35")
     ax.set_xlim(lim["psd_x"][0], lim["psd_x"][1])
     ax.set_ylim(0, lim["psd_y"])
     ax.set_xlabel("频率 / Hz")
@@ -296,12 +296,12 @@ def shared_limits(rows):
     psd_hi = 0.0
     for a in rows:
         f, pxx = signal.periodogram(a["raw"] - a["raw"].mean(), fs=FS, window="hann", nfft=4096)
-        sel = (f > 0.2) & (f <= 22)
+        sel = (f > 0.2) & (f <= 40)
         psd_hi = max(psd_hi, float(np.sqrt(pxx[sel]).max()))
     return dict(
         raw_y=(raw_lo - pad, raw_hi + pad),
         fold_y=(fold_lo - fpad, fold_hi + fpad),
-        psd_x=(0.2, 22.0), psd_y=psd_hi * 1.05,
+        psd_x=(0.2, 40.0), psd_y=psd_hi * 1.05,
     )
 
 
