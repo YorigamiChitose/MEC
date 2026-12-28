@@ -45,7 +45,7 @@
 **图 13 的数值来源**：`raw` 取 `ref/mecXX/best_segment.csv` 的 `raw_counts`，
 4 周期窗口与 5 相位模式用与 `26-12-20_analysis` 完全相同的定义（`E.patq`），
 脚本对该两份结果的偏差设了断言（窗口逐点 ≤ 5e-3、模式峰谷差 ≤ 5e-3），因此正文引用的
-3.8 / 15.7 / 4.0 与 1.62 / 12.02 / 3.61 可追溯到同一份数据。
+3.8 / 15.7 / 4.0 与 1.25 / 9.31 / 2.80 可追溯到同一份数据。
 
 **处理与绘图分离**：`--stage process` 把图 14 四步的全部中间量（原始、去尖峰后、扣伪影后、
 平滑低通后、逐搏矩阵、模板、±1SD、心搏起点）写进 `chain.json`；`--stage plot` 只读该 JSON，
@@ -58,8 +58,8 @@
 
 | 项 | 取值 |
 | --- | --- |
-| 采样率 | fs = 75 Hz（上游反推值，未标定） |
-| 伪影周期 | 5 个采样点（名义 fs/5 = 15 Hz） |
+| 采样率 | fs = 125 Hz（硬件确认） |
+| 伪影周期 | 5 个采样点（名义 fs/5 = 25 Hz） |
 | 折叠相位分辨率 | 160 点/搏 |
 | 图表分辨率 | 300 dpi（`savefig`） |
 | 随机性 | 无 |
@@ -92,7 +92,7 @@ cd .. && typst compile --root . \
 - `docs/section3_acquisition.typ` — 论文片段（含图 13、图 14、表 1）
 - `docs/section3_acquisition.txt` — 同一段的纯文字稿（无排版标记，含表 1 的等宽文本版）
 - `code-draft/output/26-12-24_section3_acquisition.zip` — 交付包：纯文字稿 +
-  `fig13_artifact_fs75_5samples_3conditions.png` + `fig14_chain_fs75_blank_seg20_4steps.png` +
+  `fig13_artifact_fs125_5samples_3conditions.png` + `fig14_chain_fs125_blank_seg20_4steps.png` +
   `table1_acquisition_processing_params.csv`（由 `just … package` 生成，clean 时一并删除）
 - `docs/preview.typ` — 单独编译片段用的包装文件
 
@@ -112,6 +112,8 @@ cd .. && typst compile --root . \
   图 14 = 处理链**；结果段的波形与折叠顺延为图 15、图 16。
 
 ## 变更记录
+
+- 26-12-28：按确认的 MEC 采样率 125 Hz 更新（fs/5=25 Hz、低通 ≈12.5 Hz、断段 6 s；25 Hz 谱幅改为 1.25 / 9.31 / 2.80）。
 
 - 26-12-24：建目录；定示例片段选择准则；出图 13/图 14 与表 1；写论文片段与预览包装。
 - 26-12-24：修图 14 的 (b) 面板——原先画的是"原始 vs 扣伪影"，与 (a) 的去尖峰步骤冲突，

@@ -9,9 +9,9 @@ plot   阶段：只读 output/chain.json → output/fig_chain.png、output/fig_a
 图 2 = 三组同一比例尺的 4 周期原始信号（上）与 5 相位伪影模式（下）
 
 口径
-- fs = 75 Hz 为由心动周期反推的名义值，未独立标定；凡以 Hz 表述的频率均按此换算。
+- fs = 125 Hz（硬件确认）；凡以 Hz 表述的频率均按此换算。
 - 图 2 的数值必须与 26-12-20_analysis 的 analysis.json 逐位对齐（本脚本里有断言），
-  正文引用的 3.8 / 15.7 / 4.0 与 1.62 / 12.02 / 3.61 因此可追溯到同一份数据。
+  正文引用的 3.8 / 15.7 / 4.0 与 1.25 / 9.31 / 2.80 因此可追溯到同一份数据。
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ import mec_ecg as E  # noqa: E402
 
 REF = Path(__file__).resolve().parents[1] / "ref"
 OUT = Path(__file__).resolve().parent / "output"
-FS = E.FS          # 75.0 Hz，反推值
+FS = E.FS          # 125.0 Hz，硬件确认
 NQ = E.NQ          # 5 个采样点 = 一个伪影周期
 
 # 示例记录取自小磁铁组（伪影最强），画图时的条件配色与全文一致
@@ -203,7 +203,7 @@ def process_groups() -> list[dict]:
             key=key, label=label, day=day, p=float(c["p"]), span=[s, e],
             raw4=r3(raw[s:e]), raw4_dsp=r3(dsp[s:e]), n_bad=int(np.sum(bad)),
             pat5=r3(pat),
-            art5_p2p=round(float(np.ptp(pat)), 3), spec_15hz=float(c["spec_15hz"]),
+            art5_p2p=round(float(np.ptp(pat)), 3), fs5_line_amp=float(c["fs5_line_amp"]),
             p2p_template=float(c["p2p_template"]), r=float(c["r"]), snr=float(c["snr"]),
         ))
     return out
@@ -212,19 +212,19 @@ def process_groups() -> list[dict]:
 def table1() -> list[dict]:
     """表 1 的全部行（正文不重复列参数）。"""
     return [
-        dict(block="采集", param="每条记录点数", value="750", note="约 10 s"),
-        dict(block="采集", param="采样率 fs", value="75 Hz", note="由心动周期反推，未独立标定"),
+        dict(block="采集", param="每条记录点数", value="750", note="6.0 s @125 Hz"),
+        dict(block="采集", param="采样率 fs", value="125 Hz", note="硬件确认"),
         dict(block="采集", param="ADC / 存储位宽", value="10 bit / 8 bit", note="码值 0–255，未作 µV 标定"),
         dict(block="采集", param="通道与电极", value="单通道差分，表面电极", note="贴前臂上表面，位置固定"),
         dict(block="采集", param="三组一致性", value="设备、电极位置、受试者相同", note="测量分属三个台次"),
-        dict(block="整理", param="断段判据", value="相邻记录间隔 > 10 s", note=""),
+        dict(block="整理", param="断段判据", value="相邻记录间隔 > 6 s", note="= 一个窗口长度"),
         dict(block="整理", param="重复保存判据", value="去噪波形相关 ≥ 0.95", note="判为重复后取平均"),
         dict(block="整理", param="拼接判据", value="重叠 ≥ 100 点且逐点吻合 ≥ 0.95", note="容差 1 码值"),
         dict(block="处理", param="去尖峰", value="5 点中值 + MAD 阈值 12σ", note="阈值下限 10 码值"),
         dict(block="处理", param="去 fs/5 伪影", value="5 个采样相位取中位作加性偏置", note="逐片段估计"),
         dict(block="处理", param="平滑", value="5 点滑动平均", note="零点落在 fs/5 及其谐波"),
-        dict(block="处理", param="低通", value="2 阶 Butterworth，截止 0.1 fs", note="零相位 filtfilt，≈7.5 Hz"),
-        dict(block="定周期", param="基频搜索范围", value="50–100 点（0.75–1.5 Hz）", note="逐片段估计"),
+        dict(block="处理", param="低通", value="2 阶 Butterworth，截止 0.1 fs", note="零相位 filtfilt，≈12.5 Hz"),
+        dict(block="定周期", param="基频搜索范围", value="50–100 点（0.40–0.80 s）", note="逐片段估计"),
         dict(block="定周期", param="周期判据", value="1–3 阶谐波拟合解释方差最大", note="不用 DFT 主峰或峰-峰间隔"),
         dict(block="定周期", param="心搏起点", value="−z 的谷，间隔 55–110 点", note="仅用于切搏"),
         dict(block="指标", param="相位分辨率", value="160 点/搏", note="互相关对齐后取中位模板"),
@@ -251,7 +251,7 @@ def stage_process(out: Path) -> None:
           f"p2p={ex['p2p']} art5={ex['art5_p2p']} spikes={ex['spikes_pct']}%")
     for g in payload["groups"]:
         print(f"{g['key']:>6}: p={g['p']:.2f} art5={g['art5_p2p']:.1f} "
-              f"spec15={g['spec_15hz']:.2f} p2p={g['p2p_template']:.2f} r={g['r']:.3f}")
+              f"spec25={g['fs5_line_amp']:.2f} p2p={g['p2p_template']:.2f} r={g['r']:.3f}")
     print(f"written {out}/chain.json, {out}/table1.csv")
 
 

@@ -44,13 +44,13 @@ package:
     [[ -f "$out/chain.json" ]] || { echo "缺 $out/chain.json：先运行 just run 26-12-24_sigproc_analysis" >&2; exit 1; }
     rm -rf "$stage"; mkdir -p "$stage"
     cp "$a/docs/section3_acquisition.txt" "$stage/section3_acquisition.txt"
-    cp "$out/fig_artifact3.png" "$stage/fig13_artifact_fs75_5samples_3conditions.png"
-    cp "$out/fig_chain.png"     "$stage/fig14_chain_fs75_blank_seg20_4steps.png"
+    cp "$out/fig_artifact3.png" "$stage/fig13_artifact_fs125_5samples_3conditions.png"
+    cp "$out/fig_chain.png"     "$stage/fig14_chain_fs125_blank_seg20_4steps.png"
     cp "$out/table1.csv"        "$stage/table1_acquisition_processing_params.csv"
     ( cd "$stage" && zip -q -9 "$out/26-12-24_section3_acquisition.zip" \
         section3_acquisition.txt \
-        fig13_artifact_fs75_5samples_3conditions.png \
-        fig14_chain_fs75_blank_seg20_4steps.png \
+        fig13_artifact_fs125_5samples_3conditions.png \
+        fig14_chain_fs125_blank_seg20_4steps.png \
         table1_acquisition_processing_params.csv )
     echo "written $out/26-12-24_section3_acquisition.zip"
     unzip -l "$out/26-12-24_section3_acquisition.zip"
@@ -64,6 +64,6 @@ paper:
     dst="${PAPER_SECTIONS:-/mnt/e/Master/07-自编写/real-experiment/sections}"
     [[ -f "$out/fig_artifact3.png" && -f "$out/fig_chain.png" ]] || { echo "缺 $out/fig_*.png：先 just plot 26-12-24_sigproc_analysis" >&2; exit 1; }
     [[ -d "$dst" ]] || { echo "没有 $dst" >&2; exit 1; }
-    cp "$out/fig_artifact3.png" "$dst/fig13_artifact_fs75_5samples_3conditions.png"
-    cp "$out/fig_chain.png"     "$dst/fig14_chain_fs75_blank_seg20_4steps.png"
+    cp "$out/fig_artifact3.png" "$dst/fig13_artifact_fs125_5samples_3conditions.png"
+    cp "$out/fig_chain.png"     "$dst/fig14_chain_fs125_blank_seg20_4steps.png"
     echo "copied fig13/fig14 -> $dst"
