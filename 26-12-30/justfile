@@ -7,6 +7,10 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 run *args:
     cd {{justfile_directory()}}/code-draft && uv run --project {{justfile_directory()}}/.. python main.py {{args}}
 
+# 只重绘：复用 output/analysis.json
+plot:
+    cd {{justfile_directory()}}/code-draft && uv run --project {{justfile_directory()}}/.. python main.py --stage plot
+
 # 清掉本实验的生成物与缓存
 clean:
     rm -rf {{justfile_directory()}}/code-draft/output {{justfile_directory()}}/code-final/output
