@@ -50,7 +50,7 @@
 ```bash
 just sync
 just run 26-12-28          # process + plot
-just do 26-12-28 plot      # 仅重绘（读 output/analysis.json，不重算）
+just -f 26-12-28/justfile plot      # 仅重绘（读 output/analysis.json，不重算）
 ```
 
 - 处理与绘图分离：`--stage process` 写 `code-draft/output/analysis.json` 与 `mec_segments.csv`，

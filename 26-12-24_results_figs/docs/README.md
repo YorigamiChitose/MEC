@@ -45,7 +45,7 @@ just run 26-12-24_results_figs
 just run 26-12-20_analysis
 ```
 
-若只想重绘（不改 ref/）：`just do 26-12-24_results_figs plot`；清空生成物：`just clean 26-12-24_results_figs`。
+若只想重绘（不改 ref/）：`just -f 26-12-24_results_figs/justfile plot`；清空生成物：`just clean 26-12-24_results_figs`。
 
 ## 产物
 

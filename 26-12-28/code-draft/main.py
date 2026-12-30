@@ -350,10 +350,8 @@ def plot_alignment(data, out):
     r = a["corr_signed"]
     sign = 1.0 if r >= 0 else -1.0
 
-    fig = plt.figure(figsize=(13, 8.5))
-    gs = fig.add_gridspec(2, 2, height_ratios=[1.15, 1], hspace=0.38, wspace=0.25)
+    fig, ax = plt.subplots(figsize=(8.0, 3.2))
 
-    ax = fig.add_subplot(gs[0, :])
     ax.plot(t, mz, color="#c53030", lw=1.6,
             label=f"MEC {a['rec']} (processed, standardized)")
     ax.plot(t, sign * pz, color="#2b6cb0", lw=1.3, ls="--",
@@ -361,36 +359,9 @@ def plot_alignment(data, out):
                   f"({'inverted' if sign < 0 else 'as-is'}, standardized)")
     ax.set_xlabel(f"time within aligned window / s  (MEC fs = {fs:.0f} Hz, confirmed)")
     ax.set_ylabel("standardized amplitude (z-score)")
-    ax.set_title(f"(a) best matching segment: r = {r:+.3f}, "
-                 f"pulse start {a['pulse_start_local']} "
-                 f"(t = {a['pulse_start_s']:.2f} s in pulse stream)")
-    ax.legend(fontsize=9, loc="upper right")
+    ax.legend(fontsize=8, loc="upper right")
     ax.grid(alpha=0.3)
 
-    ax = fig.add_subplot(gs[1, 0])
-    x = np.array(a["mec_x"])
-    ax.plot(np.arange(len(x)) / fs, x - np.median(x), color="0.62", lw=0.7, label="raw")
-    ax.plot(t, np.array(a["mec_z"]) - np.median(x), color="#c53030", lw=1.2, label="processed")
-    ax.set_xlabel("time / s")
-    ax.set_ylabel("ADC counts")
-    ax.set_title(f"(b) MEC record {a['rec']}")
-    ax.legend(fontsize=8)
-    ax.grid(alpha=0.3)
-
-    ax = fig.add_subplot(gs[1, 1])
-    t50 = np.array(data["pulse"]["t50"])
-    y50 = np.array(data["pulse"]["y50"])
-    t0, t1 = a["pulse_start_s"], a["pulse_start_s"] + n / fs
-    ax.plot(t50, y50, color="#2b6cb0", lw=0.7)
-    ax.axvspan(t0, t1, color="#f6ad55", alpha=0.45, label="aligned segment")
-    ax.set_xlim(max(0, t0 - 30), min(t50[-1], t1 + 30))
-    ax.set_xlabel("pulse stream time / s")
-    ax.set_ylabel("filtered ADC")
-    ax.set_title("(c) location in pulse recording")
-    ax.legend(fontsize=8)
-    ax.grid(alpha=0.3)
-
-    fig.suptitle("26-12-28 MEC vs pulse: most similar aligned segment", fontsize=13)
     fig.savefig(out / "aligned_similarity.png", dpi=300, bbox_inches="tight")
     plt.close(fig)
     print(f"aligned: {a['rec']} vs {data['pulse']['used']} fs={fs:.0f} Hz "
